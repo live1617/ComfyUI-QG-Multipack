@@ -87,6 +87,13 @@ def main():
           "updateGalleryHeight()" in tail)
     check("outfit 删掉了「首次打开时固定节点大小」的无条件写法",
           "首次打开时固定节点大小" not in outfit)
+    check("outfit 设计列数为 3（默认 2 行 3 列）",
+          "const COLS = 3;" in outfit)
+    check("outfit 网格固定 3 列、最多显示 2 行",
+          "gridTemplateColumns: `repeat(${COLS}, ${THUMB_W}px)`" in outfit
+          and "maxHeight: `${2 * THUMB_H + GAP}px`" in outfit)
+    check("outfit 默认高度按 2 行计算",
+          "const defaultGalleryH = 2 * THUMB_H + GAP;" in outfit)
 
     print("\n== 三、全局：其余 setSize 属于同步阶段，不受影响 ==")
 

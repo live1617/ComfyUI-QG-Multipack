@@ -23,7 +23,7 @@ const THUMB_W = 128;            // 缩略图宽
 const THUMB_H = 180;            // 缩略图高
 const GAP = 5;                  // 网格间距
 const BORDER_RADIUS = 10;       // 卡片圆角
-const COLS = 4;                 // 设计列数
+const COLS = 3;                 // 设计列数（默认 2 行 3 列）
 const SCROLLBAR_EXTRA = 10;     // 滚动条预留
 const GALLERY_WIDTH = COLS * THUMB_W + (COLS - 1) * GAP + SCROLLBAR_EXTRA;
 const BORDER_HIGHLIGHT = 3;     // 选中绿框宽度
@@ -461,11 +461,11 @@ app.registerExtension({
             gallery.className = "qg-outfit-gallery";
             Object.assign(gallery.style, {
                 display: "grid",
-                gridTemplateColumns: `repeat(auto-fill, ${THUMB_W}px)`,
+                gridTemplateColumns: `repeat(${COLS}, ${THUMB_W}px)`,
                 justifyContent: "start",
                 gap: `${GAP}px`,
                 width: "100%",
-                maxHeight: `${3 * THUMB_H + 2 * GAP}px`,
+                maxHeight: `${2 * THUMB_H + GAP}px`,
                 overflowY: "auto",
                 paddingRight: "2px",
                 scrollbarWidth: "thin",
@@ -800,12 +800,12 @@ app.registerExtension({
 
             renderGallery();
 
-            // 默认尺寸（宽度容下 4 列网格、高度容下 3 行）只在新建节点上贴一次；
+            // 默认尺寸（宽度容下 3 列网格、高度容下 2 行）只在新建节点上贴一次；
             // 从工作流恢复的节点保留用户拉过的大小，只按当前高度把画廊可视区算一遍。
             setTimeout(() => {
                 if (!node._qgSizeFromWorkflow) {
                     const { TITLE_H, SLOT_H } = getLayoutMetrics();
-                    const defaultGalleryH = 3 * THUMB_H + 2 * GAP;
+                    const defaultGalleryH = 2 * THUMB_H + GAP;
                     const nodeSize = node.computeSize ? node.computeSize() : [0, 0];
                     const targetW = Math.max(nodeSize[0] || 0, GALLERY_WIDTH + 40);
                     const targetH = TITLE_H + SLOT_H + getContainerFixedOverhead() + defaultGalleryH + BOTTOM_PAD;
