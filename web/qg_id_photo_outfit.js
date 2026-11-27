@@ -23,9 +23,8 @@ const THUMB_W = 128;            // 缩略图宽
 const THUMB_H = 180;            // 缩略图高
 const GAP = 5;                  // 网格间距
 const BORDER_RADIUS = 10;       // 卡片圆角
-const COLS = 3;                 // 新建节点设计列数（2 行 3 列）
-const ROWS = 2;                 // 新建节点可视行数
-const LEGACY_ROWS = 3;          // 工作流里已有节点保留原来的 3 行自适应布局
+const COLS = 3;                 // 新建节点设计列数（默认 3 列）
+const ROWS = 2;                 // 新建节点默认可视行数
 const SCROLLBAR_EXTRA = 10;     // 滚动条预留
 const GALLERY_WIDTH = COLS * THUMB_W + (COLS - 1) * GAP + SCROLLBAR_EXTRA;
 const BORDER_HIGHLIGHT = 3;     // 选中绿框宽度
@@ -461,19 +460,15 @@ app.registerExtension({
             // ---- 画廊网格 ----
             const gallery = document.createElement("div");
             gallery.className = "qg-outfit-gallery";
-            // 新建节点固定 3 列 2 行；从工作流恢复的节点保留原来的
-            // 宽度自适应列数与 3 行可视区，避免右侧留白。
-            const legacyLayout = !!node._qgSizeFromWorkflow;
-            const visibleRows = legacyLayout ? LEGACY_ROWS : ROWS;
+            // 列数随宽度 auto-fill；行数由 updateGalleryHeight 按节点高度动态算。
+            // 默认尺寸刚好容下 3 列 2 行，拉宽加列、拉高加行。
             Object.assign(gallery.style, {
                 display: "grid",
-                gridTemplateColumns: legacyLayout
-                    ? `repeat(auto-fill, ${THUMB_W}px)`
-                    : `repeat(${COLS}, ${THUMB_W}px)`,
+                gridTemplateColumns: `repeat(auto-fill, ${THUMB_W}px)`,
                 justifyContent: "start",
                 gap: `${GAP}px`,
                 width: "100%",
-                maxHeight: `${visibleRows * THUMB_H + (visibleRows - 1) * GAP}px`,
+                maxHeight: `${ROWS * THUMB_H + (ROWS - 1) * GAP}px`,
                 overflowY: "auto",
                 paddingRight: "2px",
                 scrollbarWidth: "thin",

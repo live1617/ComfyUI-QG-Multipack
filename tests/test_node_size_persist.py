@@ -87,15 +87,14 @@ def main():
           "updateGalleryHeight()" in tail)
     check("outfit 删掉了「首次打开时固定节点大小」的无条件写法",
           "首次打开时固定节点大小" not in outfit)
-    check("outfit 新建节点设计为 3 列 2 行",
+    check("outfit 默认设计为 3 列 2 行",
           "const COLS = 3;" in outfit and "const ROWS = 2;" in outfit)
-    check("outfit 工作流节点保留 3 行自适应布局",
-          "const LEGACY_ROWS = 3;" in outfit
-          and "const legacyLayout = !!node._qgSizeFromWorkflow;" in outfit
-          and "repeat(auto-fill, ${THUMB_W}px)" in outfit)
-    check("outfit 网格按来源切换列数与行数",
-          "gridTemplateColumns: legacyLayout" in outfit
-          and "maxHeight: `${visibleRows * THUMB_H + (visibleRows - 1) * GAP}px`" in outfit)
+    check("outfit 列数随宽度自适应（auto-fill）",
+          "gridTemplateColumns: `repeat(auto-fill, ${THUMB_W}px)`" in outfit)
+    check("outfit 行数随节点高度动态计算",
+          "function updateGalleryHeight()" in outfit
+          and 'gallery.style.maxHeight = maxH + "px";' in outfit
+          and "node.onResize" in outfit)
     check("outfit 默认高度按 2 行计算",
           "const defaultGalleryH = ROWS * THUMB_H + (ROWS - 1) * GAP;" in outfit)
 
