@@ -96,6 +96,14 @@ def main():
         check("%s 不在 setTimeout 里 setSize" % name.rsplit("/", 1)[-1],
               not re.search(r"setTimeout\([^)]*setSize", src))
 
+    print("\n== 三补、QG_MarriageCloth 新建节点默认尺寸守卫 ==")
+    cloth = read("web/qg_marriage_cloth.js")
+    check("marriage_cloth 默认尺寸由 _qgSizeFromWorkflow 守卫",
+          "if (!node._qgSizeFromWorkflow)" in cloth
+          and "node.setSize?.([NODE_W, NODE_H])" in cloth)
+    check("marriage_cloth 不再用 !node.size 误判新建节点",
+          "if (!node.size)" not in cloth)
+
     print("\n== 四、QG_QwenTextEncode（尺寸自带一份记录兜底） ==")
 
     text_enc = read("web/qg_qwen_text_encode.js")

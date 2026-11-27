@@ -362,12 +362,14 @@ async function buildPanel(node) {
         applySelection(cur, item ? item.name : "");
     }
 
-    if (!node.size) {
+    // 默认尺寸只在新建节点贴一次；从工作流恢复的节点保留用户拉过的尺寸。
+    // 注意：ComfyUI 创建节点时 node.size 已存在，不能用 !node.size 判新建，
+    // 否则 NODE_W/NODE_H 永远不生效，新节点会随默认宽度变成 4 列。
+    if (!node._qgSizeFromWorkflow) {
         node.setSize?.([NODE_W, NODE_H]);
-    } else if (node.size[0] < 320) {
-        // 太窄显示不全网格，但要补的只是宽度：来自工作流的节点高度是用户
-        // 亲手拉的，不能被一起重置回 NODE_H。
-        const keepH = node._qgSizeFromWorkflow ? (node.size[1] || NODE_H) : NODE_H;
+    } else if (node.size && node.size[0] < 320) {
+        // 太窄显示不全网格，但要补的只是宽度：高度是用户亲手拉的，不能被一起重置。
+        const keepH = node.size[1] || NODE_H;
         node.setSize?.([NODE_W, keepH]);
     }
     relayout();
