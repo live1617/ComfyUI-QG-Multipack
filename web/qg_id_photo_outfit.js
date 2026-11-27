@@ -23,7 +23,9 @@ const THUMB_W = 128;            // 缩略图宽
 const THUMB_H = 180;            // 缩略图高
 const GAP = 5;                  // 网格间距
 const BORDER_RADIUS = 10;       // 卡片圆角
-const COLS = 3;                 // 设计列数（默认 2 行 3 列）
+const COLS = 3;                 // 新建节点设计列数（2 行 3 列）
+const ROWS = 2;                 // 新建节点可视行数
+const LEGACY_ROWS = 3;          // 工作流里已有节点保留原来的 3 行自适应布局
 const SCROLLBAR_EXTRA = 10;     // 滚动条预留
 const GALLERY_WIDTH = COLS * THUMB_W + (COLS - 1) * GAP + SCROLLBAR_EXTRA;
 const BORDER_HIGHLIGHT = 3;     // 选中绿框宽度
@@ -459,13 +461,19 @@ app.registerExtension({
             // ---- 画廊网格 ----
             const gallery = document.createElement("div");
             gallery.className = "qg-outfit-gallery";
+            // 新建节点固定 3 列 2 行；从工作流恢复的节点保留原来的
+            // 宽度自适应列数与 3 行可视区，避免右侧留白。
+            const legacyLayout = !!node._qgSizeFromWorkflow;
+            const visibleRows = legacyLayout ? LEGACY_ROWS : ROWS;
             Object.assign(gallery.style, {
                 display: "grid",
-                gridTemplateColumns: `repeat(${COLS}, ${THUMB_W}px)`,
+                gridTemplateColumns: legacyLayout
+                    ? `repeat(auto-fill, ${THUMB_W}px)`
+                    : `repeat(${COLS}, ${THUMB_W}px)`,
                 justifyContent: "start",
                 gap: `${GAP}px`,
                 width: "100%",
-                maxHeight: `${2 * THUMB_H + GAP}px`,
+                maxHeight: `${visibleRows * THUMB_H + (visibleRows - 1) * GAP}px`,
                 overflowY: "auto",
                 paddingRight: "2px",
                 scrollbarWidth: "thin",
@@ -805,7 +813,7 @@ app.registerExtension({
             setTimeout(() => {
                 if (!node._qgSizeFromWorkflow) {
                     const { TITLE_H, SLOT_H } = getLayoutMetrics();
-                    const defaultGalleryH = 2 * THUMB_H + GAP;
+                    const defaultGalleryH = ROWS * THUMB_H + (ROWS - 1) * GAP;
                     const nodeSize = node.computeSize ? node.computeSize() : [0, 0];
                     const targetW = Math.max(nodeSize[0] || 0, GALLERY_WIDTH + 40);
                     const targetH = TITLE_H + SLOT_H + getContainerFixedOverhead() + defaultGalleryH + BOTTOM_PAD;
