@@ -4,6 +4,11 @@
 规格对照走 tests/ref_helper.py（GPL 参考源码只读）。运行前需设置
 ``QG_GOOHAI_REF_ROOT`` 指向 Goohaitools-comfyui 根目录；参考缺失时
 按项目纪律 exit=2，绝不静默 SKIP。
+
+V3 适配（批 3-H）：本文件 AST 解析上游 GPL 参考源码的 INPUT_TYPES（对 V3
+无感），但第 1/5 节还直接读本包节点的 V1 声明；这部分已切到统一契约层
+tests/qg_v3_contract.py（inputs_v1 / outputs_of）。见 test_v3_ast_sentinel
+台账 declaration 层。
 """
 import ast
 import importlib.util
@@ -17,6 +22,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ref_helper import require_ref  # noqa: E402
+import qg_v3_contract  # noqa: E402
 
 PKG = HERE.parent
 spec = importlib.util.spec_from_file_location(
@@ -73,7 +79,7 @@ for zh, key in REF_DIMS:
         default_zh = ref_opts[1].get("default")
         expect = {"无": "none", "随机": "random"}.get(default_zh, default_zh)
         check("规格：%s 默认值与参考一致" % zh,
-              IPP.QGIDPhotoPrompt.INPUT_TYPES()["required"][key][1]["default"]
+              qg_v3_contract.inputs_v1(IPP.QGIDPhotoPrompt)["required"][key][1]["default"]
               == (expect if expect in ("none", "random")
                   else IPP.value_for(dim, expect)))
 
@@ -116,9 +122,9 @@ check("nodeDefs outputs 用索引字符串",
 check("translations 有该节点且 inputs/widgets 覆盖 14 控件",
       set(tr["QG_IDPhotoPrompt"]["inputs"]) == set(
           nd["QG_IDPhotoPrompt"]["inputs"])
-      == set(IPP.QGIDPhotoPrompt.INPUT_TYPES()["required"]),
+      == set(qg_v3_contract.inputs_v1(IPP.QGIDPhotoPrompt)["required"]),
       (len(tr["QG_IDPhotoPrompt"]["inputs"]),
-       len(IPP.QGIDPhotoPrompt.INPUT_TYPES()["required"])))
+       len(qg_v3_contract.inputs_v1(IPP.QGIDPhotoPrompt)["required"])))
 
 # ---------- 3. 提示词组装 ----------
 fixed = {}
@@ -174,16 +180,17 @@ check("随机：极大 seed 不报错且可复现",
       == IPP.build_prompt(all_random, 0xFFFFFFFFFFFFFFFF))
 
 # ---------- 5. 节点契约与兜底 ----------
-it = IPP.QGIDPhotoPrompt.INPUT_TYPES()
+it = qg_v3_contract.inputs_v1(IPP.QGIDPhotoPrompt)
 check("契约：required 共 14 控件（13 维 + seed）", len(it["required"]) == 14)
 check("契约：13 维均为 combo 且首两项 none/random",
       all(it["required"][d[0]][0][:2] == ["none", "random"] for d in IPP.DIMENSIONS))
 check("契约：seed 为 INT 且范围完整",
       it["required"]["seed"][0] == "INT"
       and it["required"]["seed"][1]["max"] == 0xFFFFFFFFFFFFFFFF)
+_types, _names, _ = qg_v3_contract.outputs_of(IPP.QGIDPhotoPrompt)
 check("契约：RETURN_TYPES / FUNCTION / CATEGORY",
-      IPP.QGIDPhotoPrompt.RETURN_TYPES == ("STRING",)
-      and IPP.QGIDPhotoPrompt.FUNCTION == "generate"
+      _types == ("STRING",)
+      and callable(IPP.QGIDPhotoPrompt.generate)
       and IPP.QGIDPhotoPrompt.CATEGORY == "QG 工具")
 check("契约：注册 key 唯一", list(IPP.NODE_CLASS_MAPPINGS) == ["QG_IDPhotoPrompt"])
 check("契约：后端 DESCRIPTION 为英文",

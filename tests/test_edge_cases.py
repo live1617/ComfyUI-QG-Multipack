@@ -268,7 +268,8 @@ mc = js("qg_marriage_cloth.js")
 check("qg_marriage_cloth 标记尺寸来自工作流",
       "_qgSizeFromWorkflow = true" in mc)
 check("qg_marriage_cloth 窄节点只补宽度、不动高度",
-      "keepH" in mc and "node._qgSizeFromWorkflow ? (node.size[1] || NODE_H)" in mc)
+      "keepH" in mc and "node.setSize?.([NODE_W, keepH])" in mc
+      and "node.setSize?.([NODE_W, NODE_H])" not in mc.split("太窄显示不全网格")[-1])
 
 outfit = js("qg_id_photo_outfit.js")
 check("qg_id_photo_outfit 模板丢失时保留已有提示词",

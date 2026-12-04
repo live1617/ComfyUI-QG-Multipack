@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
-"""节点级回归：把静态契约覆盖的 31 个模块 / 32 个注册 key 全部纳入检查。
+"""节点级回归：把静态契约覆盖的 30 个后端模块 / 31 个注册 key 全部纳入检查。
 
 注意：PhotoKit 并入的 6 个节点在 __init__.py 里按名字动态导入，另有
 独立几何测试 tests/test_photokit_geometry.py，未纳入本文件静态契约；
-所以这里的模块数不等于包内节点总数 33。
+所以这里的模块数不等于包内可见节点总数 30。
 
 从两层把这个盲区堵上，且**不依赖 GPL 参考源码、真实模型、网络或 API Key**：
 
-1. 静态契约层：AST 读 31 个后端模块（其中 qwen_text_encode 注册 2 个 key，
-   所以共 32 个后端注册 key），逐个核对注册 key、RETURN_TYPES / RETURN_NAMES
+1. 静态契约层：AST 读 30 个后端模块（其中 qwen_text_encode 注册 2 个 key，
+   所以共 31 个后端注册 key），逐个核对注册 key、RETURN_TYPES / RETURN_NAMES
    长度、FUNCTION 指向的方法确实存在、CATEGORY。全部后端节点一个不漏。
 2. 运行时层：对此前完全没有节点级测试的模块真导入、真调用纯逻辑与安全分支
    （含只测过 helpers 的 QG_MaskByName、只测过 runtime 的
@@ -101,8 +101,8 @@ shell = types.ModuleType("qg_pack_p2")
 shell.__path__ = [PKG]
 sys.modules["qg_pack_p2"] = shell
 
-# 22 个后端注册节点所在的模块（qwen_text_encode 一个模块注册两个 key，
-# 所以共 23 个后端注册 key）。
+# 23 个后端注册节点所在的模块（qwen_text_encode 与 qg_ben3_node 各注册 2 个 key，
+# 所以共 25 个后端注册 key）。
 # 2026-11-25：9 个节点（颜色五件套 / 图像批次组合 / 图像合成 / 遮罩次序过滤 /
 # 图像与遮罩预览）已迁去 ComfyUI-QG-tools，从本清单移除。
 MODULES = [
@@ -116,7 +116,7 @@ MODULES = [
     "qg_id_photo_size_picker", "qg_multi_photo_sheet",
     "qg_remove_background_v2",
     "qg_yolo_detector_loader", "qg_sam_model_loader", "qg_simple_seg_detector",
-    "qg_mask_to_seg",
+    "qg_mask_to_seg", "qg_ben3_node",
 ]
 
 # 此前审查点名「完全没有节点级测试」的模块，本文件对它们做真调用。
@@ -156,9 +156,9 @@ def safe(name, fn, *args, **kwargs):
 
 
 # ---------------------------------------------------------------------------
-# 一、静态契约：22 个后端模块 / 23 个注册 key
+# 一、静态契约：23 个后端模块 / 25 个注册 key
 # ---------------------------------------------------------------------------
-print("== 一、静态契约（22 个模块 / 23 个 key） ==")
+print("== 一、静态契约（23 个模块 / 25 个 key） ==")
 
 all_keys = []
 class_info = {}
@@ -181,7 +181,7 @@ for module_name in MODULES:
         all_keys.append(key)
         class_info[key] = (module_name, path, cls, tree)
 
-check("后端注册 23 个 key", len(all_keys) == 23, "实际 %d" % len(all_keys))
+check("后端注册 25 个 key", len(all_keys) == 25, "实际 %d" % len(all_keys))
 check("后端 key 无重复", len(all_keys) == len(set(all_keys)))
 check("后端 key 全部 QG_ 前缀",
       all(k.startswith("QG_") for k in all_keys))
@@ -225,20 +225,63 @@ for key, (module_name, path, cls_name, tree) in sorted(class_info.items()):
             return len(value.elts)
         return None
 
-    ret_len = seq_len("RETURN_TYPES")
-    names_len = seq_len("RETURN_NAMES")
-    func = literal("FUNCTION")
+    # V3 适配：节点改成 io.ComfyNode 后不再有 INPUT_TYPES / RETURN_TYPES 声明，
+    # 走 define_schema 分支从 io.Schema(...) 里核对同样的契约，绝不能让 V3 类
+    # 静默跳过整组检查（AST 哨兵 test_v3_ast_sentinel 会盯这个台账）。
+    bases = [ast.unparse(b) for b in target.bases]
+    is_v3 = any(b.endswith("ComfyNode") for b in bases)
     cat = literal("CATEGORY")
-    check("%s 有 INPUT_TYPES 方法" % key, "INPUT_TYPES" in methods)
-    check("%s RETURN_TYPES 是元组/列表" % key, ret_len is not None)
-    if ret_len is not None and names_len is not None:
-        check("%s RETURN_NAMES 数量对齐" % key, ret_len == names_len,
-              "%d vs %d" % (ret_len, names_len))
-    check("%s FUNCTION 指向存在的方法" % key,
-          isinstance(func, str) and func in methods, str(func))
-    check("%s CATEGORY=QG 工具" % key, cat == "QG 工具", str(cat))
+    if is_v3:
+        schema_kw = {}
+        for item in target.body:
+            if (isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and item.name == "define_schema"):
+                for sub in ast.walk(item):
+                    if (isinstance(sub, ast.Call)
+                            and isinstance(sub.func, ast.Attribute)
+                            and sub.func.attr == "Schema"):
+                        schema_kw = {kw.arg: kw.value for kw in sub.keywords}
+                        break
+        cat_node = schema_kw.get("category")
+        try:
+            cat = ast.literal_eval(cat_node) if cat_node is not None else None
+        except Exception:  # noqa: BLE001 - cls.CATEGORY 等动态值单独兜底
+            cat = None
+        if cat is None:
+            cat = literal("CATEGORY")  # define_schema 里写 category=cls.CATEGORY
+        outputs_node = schema_kw.get("outputs")
+        out_ids = []
+        if isinstance(outputs_node, (ast.List, ast.Tuple)):
+            for elt in outputs_node.elts:
+                if isinstance(elt, ast.Call):
+                    # io.Image.Output("image") 位置参数就是 id（签名首参）；
+                    # io.Image.Output(id="image") 关键字写法同样有效。
+                    out_ids.append(
+                        bool(elt.args) or any(kw.arg == "id" for kw in elt.keywords))
+                else:
+                    out_ids.append(False)
+        check("%s 有 define_schema 方法" % key, "define_schema" in methods)
+        check("%s V3 outputs 显式声明" % key,
+              isinstance(outputs_node, (ast.List, ast.Tuple)))
+        # 输出不写 id 会回落成类型名，老工作流按 RETURN_NAMES 连线会断
+        check("%s V3 输出显式 id" % key, all(out_ids), str(out_ids))
+        check("%s 有 execute 方法" % key, "execute" in methods)
+    else:
+        ret_len = seq_len("RETURN_TYPES")
+        names_len = seq_len("RETURN_NAMES")
+        func = literal("FUNCTION")
+        check("%s 有 INPUT_TYPES 方法" % key, "INPUT_TYPES" in methods)
+        check("%s RETURN_TYPES 是元组/列表" % key, ret_len is not None)
+        if ret_len is not None and names_len is not None:
+            check("%s RETURN_NAMES 数量对齐" % key, ret_len == names_len,
+                  "%d vs %d" % (ret_len, names_len))
+        check("%s FUNCTION 指向存在的方法" % key,
+              isinstance(func, str) and func in methods, str(func))
+    # 允许子分类（如「QG 工具/分块重绘」），根分类必须是 QG 工具
+    check("%s CATEGORY 在 QG 工具下" % key, isinstance(cat, str) and cat.startswith("QG 工具"),
+          str(cat))
 
-check("23 个节点全部纳入检查", len(all_keys) == 23)
+check("25 个节点全部纳入检查", len(all_keys) == 25)
 
 # ---------------------------------------------------------------------------
 # 二、运行时：此前无节点级测试的模块
@@ -338,24 +381,33 @@ if pt:
     safe("提示词翻译：百度两通道都在下拉里",
          lambda: pt.BAIDU in pt.service_choices()
          and pt.BAIDU_LLM in pt.service_choices())
+    # V3 改写后 VALIDATE_INPUTS/IS_CHANGED 改名 validate_inputs/fingerprint_inputs，
+    # 逻辑逐字不动；两个名字都可能共存（未迁 V1 节点用旧名），按存在性取。
+    pt_cls = pt.QGPromptTranslate
+    _pt_validate = getattr(pt_cls, "validate_inputs", None) or pt_cls.VALIDATE_INPUTS
+    _pt_fp = getattr(pt_cls, "fingerprint_inputs", None) or pt_cls.IS_CHANGED
     safe("提示词翻译：老工作流 custom 值放行",
-         lambda: pt.QGPromptTranslate.VALIDATE_INPUTS(translate_service="custom") is True)
-    fp1 = pt.QGPromptTranslate.IS_CHANGED(source_text="甲")
-    fp2 = pt.QGPromptTranslate.IS_CHANGED(source_text="乙")
-    safe("提示词翻译：IS_CHANGED 随原文变化", lambda: fp1 != fp2)
-    safe("提示词翻译：IS_CHANGED 稳定",
-         lambda: fp1 == pt.QGPromptTranslate.IS_CHANGED(source_text="甲"))
+         lambda: _pt_validate(translate_service="custom") is True)
+    fp1 = _pt_fp(source_text="甲")
+    fp2 = _pt_fp(source_text="乙")
+    safe("提示词翻译：缓存指纹随原文变化", lambda: fp1 != fp2)
+    safe("提示词翻译：缓存指纹稳定", lambda: fp1 == _pt_fp(source_text="甲"))
 
 # --- QG_Translate ----------------------------------------------------------
 tn = mod("translate_node")
 if tn:
+    tn_cls = tn.QGTranslate
+    _tn_validate = getattr(tn_cls, "validate_inputs", None) or tn_cls.VALIDATE_INPUTS
+    _tn_fp = getattr(tn_cls, "fingerprint_inputs", None) or tn_cls.IS_CHANGED
     safe("通用翻译：老工作流 custom 值放行",
-         lambda: tn.QGTranslate.VALIDATE_INPUTS(provider="custom") is True)
-    safe("通用翻译：IS_CHANGED 随文本变化",
-         lambda: tn.QGTranslate.IS_CHANGED(text="甲") != tn.QGTranslate.IS_CHANGED(text="乙"))
+         lambda: _tn_validate(provider="custom") is True)
+    safe("通用翻译：缓存指纹随文本变化",
+         lambda: _tn_fp(text="甲") != _tn_fp(text="乙"))
+    # V1 的 provider 是 [[选项], {default}]；V3 兼容视图是 ("COMBO", {default, options})。
+    # 两者 default 都在 spec[1] 里，统一取它。
+    _provider_spec = tn_cls.INPUT_TYPES()["required"]["provider"]
     safe("通用翻译：默认 provider 落在下拉列表里",
-         lambda: tn.QGTranslate.INPUT_TYPES()["required"]["provider"][1]["default"]
-         in tn.service_choices())
+         lambda: _provider_spec[1]["default"] in tn.service_choices())
 
 # --- QG_MaskByName ---------------------------------------------------------
 mb = mod("mask_by_name_node")
@@ -397,9 +449,12 @@ if qo:
     safe("Qwen 优化器：按标记挑首选模型",
          lambda: qo._preferred(["Q5_K_S.gguf", "mmproj-BF16.gguf"], "MMPROJ")
          == "mmproj-BF16.gguf")
+    # 缓存指纹：迁移到 V3 的节点用 fingerprint_inputs，未迁移的还用 IS_CHANGED
+    _qo_fp = (getattr(qo.QG_QwenPromptOptimizer, "fingerprint_inputs", None)
+              or getattr(qo.QG_QwenPromptOptimizer, "IS_CHANGED"))
     safe("Qwen 优化器：种子夹进 uint32",
-         lambda: qo.QG_QwenPromptOptimizer.IS_CHANGED(种子值=-1) == 0
-         and qo.QG_QwenPromptOptimizer.IS_CHANGED(种子值=2 ** 40) == 0xFFFFFFFF)
+         lambda: _qo_fp(种子值=-1) == 0
+         and _qo_fp(种子值=2 ** 40) == 0xFFFFFFFF)
 qe = mod("qwen_text_encode_node")
 if qe:
     safe("Qwen 文本编码：尺寸取整到 32",

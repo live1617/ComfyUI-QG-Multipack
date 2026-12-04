@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import random
 
+from comfy_api.latest import io
+
 # (control key, Chinese label, default label, concrete options)
 # The first two options of every combo are always "none" and "random".
 _COLOR_OPTIONS = [
@@ -211,7 +213,7 @@ def build_prompt(values, seed=0):
     return ", ".join(parts)
 
 
-class QGIDPhotoPrompt:
+class QGIDPhotoPrompt(io.ComfyNode):
 
     CATEGORY = "QG 工具"
     DESCRIPTION = (
@@ -228,8 +230,8 @@ class QGIDPhotoPrompt:
     )
 
     @classmethod
-    def INPUT_TYPES(cls):
-        required = {}
+    def define_schema(cls):
+        inputs = []
         for dim in DIMENSIONS:
             key, label, default, _items = dim
             values = option_values(dim)
@@ -237,22 +239,25 @@ class QGIDPhotoPrompt:
                              else value_for(dim, default))
             if default_value in ("无", "随机"):
                 default_value = NONE if default_value == "无" else RANDOM
-            required[key] = (values, {
-                "default": default_value,
-                "tooltip": "%s：选 none 就不写这一项，选 random 按种子随机挑"
-                           "一个。值是固定的英文键，中文只是显示用的标签。" % key,
-            })
-        required["seed"] = ("INT", {
-            "default": 0, "min": 0, "max": _SEED_MASK, "step": 1,
-            "tooltip": "选 random 时用的种子。同样的种子加同样的下拉选项，"
-                       "永远出同一句提示词。",
-        })
-        return {"required": required}
+            inputs.append(io.Combo.Input(key, options=values,
+                default=default_value,
+                tooltip="%s：选 none 就不写这一项，选 random 按种子随机挑"
+                        "一个。值是固定的英文键，中文只是显示用的标签。" % key))
+        inputs.append(io.Int.Input("seed", default=0, min=0, max=_SEED_MASK,
+            step=1, tooltip="选 random 时用的种子。同样的种子加同样的下拉选项，"
+                            "永远出同一句提示词。"))
+        return io.Schema(
+            node_id="QG_IDPhotoPrompt",
+            display_name="QG 证件照简易提示词",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            inputs=inputs,
+            outputs=[io.String.Output("prompt", tooltip="拼好的中文人像提示词。")],
+        )
 
-    RETURN_TYPES = ("STRING",)
-    RETURN_NAMES = ("prompt",)
-    FUNCTION = "generate"
-    OUTPUT_TOOLTIPS = ("拼好的中文人像提示词。",)
+    @classmethod
+    def execute(cls, **kwargs):
+        return io.NodeOutput(*cls().generate(**kwargs))
 
     def generate(self, seed=0, **kwargs):
         text = build_prompt(kwargs, seed)

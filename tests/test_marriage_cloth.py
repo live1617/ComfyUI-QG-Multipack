@@ -17,7 +17,10 @@ import numpy as np
 from PIL import Image
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PKG)
+sys.path.insert(0, HERE)
+import qg_v3_contract  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(
     "qg_marriage_cloth_under_test", os.path.join(PKG, "qg_marriage_cloth.py"),
@@ -55,18 +58,18 @@ check("契约：注册 key 唯一且为 QG_MarriageCloth",
       list(MAPPINGS) == ["QG_MarriageCloth"], list(MAPPINGS))
 cls = MAPPINGS.get("QG_MarriageCloth")
 check("契约：类存在", cls is not None)
+_types, _names, _ = qg_v3_contract.outputs_of(cls)
 check("契约：RETURN_TYPES 与 RETURN_NAMES 等长",
-      len(cls.RETURN_TYPES) == len(cls.RETURN_NAMES),
-      (cls.RETURN_TYPES, cls.RETURN_NAMES))
-check("契约：输出单帧 IMAGE", cls.RETURN_TYPES == ("IMAGE",), cls.RETURN_TYPES)
+      len(_types) == len(_names), (_types, _names))
+check("契约：输出单帧 IMAGE", _types == ("IMAGE",), _types)
 check("契约：FUNCTION 指向的方法存在",
-      callable(getattr(cls, cls.FUNCTION, None)), cls.FUNCTION)
+      callable(getattr(cls, "execute", None)), "execute")
 check("契约：分类为 QG 工具", cls.CATEGORY == "QG 工具", cls.CATEGORY)
 check("契约：显示名中文",
       IMC.NODE_DISPLAY_NAME_MAPPINGS["QG_MarriageCloth"] == "QG 结婚登记照服装",
       IMC.NODE_DISPLAY_NAME_MAPPINGS)
 
-inputs = cls.INPUT_TYPES()
+inputs = qg_v3_contract.inputs_v1(cls)
 req = inputs["required"]
 check("控件：image_index / resize_mode / target_* / pad_color 齐全",
       {"image_index", "resize_mode", "target_width", "target_height",

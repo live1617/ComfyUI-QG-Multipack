@@ -13,7 +13,7 @@
 # transformers 的 PretrainedConfig（用来读 config.json）。两者 ComfyUI 通常已带，
 # 这里只做下限声明，不锁定版本，避免顶掉 ComfyUI 自己的版本。
 timm>=0.9
-transformers>=4.30
+transformers>=4.56
 # 注意这里**故意不声明 opencv**：opencv-python / opencv-contrib-python /
 # opencv-python-headless 三个包提供同一个 `cv2` 模块，装任意一个都会覆盖
 # 另一个的文件，而 ComfyUI 自带的是 contrib 版。为了 `refine_foreground`
@@ -21,6 +21,11 @@ transformers>=4.30
 # 实测 ComfyUI 环境里 cv2 本来就在；万一没有，单独装一次即可：
 #   <ComfyUI>/python_embeded/python.exe -m pip install opencv-contrib-python
 # 没装 cv2 时节点照常工作，只有「前景颜色精修」那个开关会报缺依赖。
+
+# ---- QG BEN3 抠图 ----
+# 合并自用户自有插件 ComfyUI-BEN3-V3：DINOv3ViTConfig / DINOv3ViTModel
+# 需要 transformers>=4.56（上面的下限已覆盖）。cv2 用于 Lanczos4 缩放，
+# ComfyUI 环境通常自带；huggingface_hub 仅在 auto: 预设首次下载时用到。
 
 # ---- QG 人脸自动矫正 ----
 # dlib 是延迟导入的：缺它时节点照样出现在菜单里，只有执行到那一步才报

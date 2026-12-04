@@ -31,6 +31,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import qg_v3_contract  # noqa: E402
 
 FAILED = 0
 TOTAL = 0
@@ -246,7 +248,8 @@ def main():
     # ------------------------------------------------------------ 节点契约
     print("\n[5] auto_rotate 的中文标签与词表")
     crop_module = importlib.import_module(pkg_name + ".id_photo_crop_node")
-    spec = crop_module.NODE_CLASS_MAPPINGS["QG_IDPhotoCrop"].INPUT_TYPES()["required"]
+    spec = qg_v3_contract.inputs_v1(
+        crop_module.NODE_CLASS_MAPPINGS["QG_IDPhotoCrop"])["required"]
     config = spec["auto_rotate"][1]
     check("label_on 是中文", config.get("label_on") == "摆平",
           str(config.get("label_on")))

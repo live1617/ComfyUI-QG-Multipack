@@ -15,6 +15,7 @@ import torch
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PKG)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # qg_v3_contract
 
 # 该模块相对导入 qg_simple_seg_detector，须当包加载（造一个父包指向插件目录）。
 _pkg = types.ModuleType("qgmultipack_for_mask_to_seg_test")
@@ -59,13 +60,18 @@ print("== 二、节点注册契约 ==")
 node = M.QGMaskToSeg
 check("注册 key", "QG_MaskToSeg" in M.NODE_CLASS_MAPPINGS)
 check("显示名中文", "遮罩" in M.NODE_DISPLAY_NAME_MAPPINGS["QG_MaskToSeg"])
-check("单输出 QG_SEGS", node.RETURN_TYPES == (M.SEGS_TYPE,), str(node.RETURN_TYPES))
-check("RETURN_NAMES", node.RETURN_NAMES == ("segs",), str(node.RETURN_NAMES))
-check("CATEGORY 中文", node.CATEGORY == "QG 工具")
-check("FUNCTION=convert", node.FUNCTION == "convert")
-check("输出提示中文", any("\u4e00" <= c <= "\u9fff" for c in node.OUTPUT_TOOLTIPS[0]))
-it = node.INPUT_TYPES()
-req = it["required"]
+# V3 兼容视图归一（批 2 适配）：RETURN_TYPES/COMBO 在 V1 与 V3 下形态不同，
+# 统一走契约层；原 convert 方法仍保留，直接断言它存在。
+import qg_v3_contract as _v3c  # noqa: E402  （tests/ 已在 sys.path）
+contract = _v3c.as_v1(node)
+check("单输出 QG_SEGS", contract["output"] == [M.SEGS_TYPE], str(contract["output"]))
+check("RETURN_NAMES", contract["output_name"] == ["segs"], str(contract["output_name"]))
+check("CATEGORY 中文", contract["category"] == "QG 工具")
+check("convert 方法存在", callable(getattr(node, "convert", None)))
+check("输出提示中文", any("\u4e00" <= c <= "\u9fff"
+                     for c in contract["output_tooltips"][0]))
+req = {k: v["spec"] for k, v in contract["spec"].items()
+       if v["group"] == "required"}
 check("六个必填控件", len(req) == 6, list(req))
 check("输入口顺序 mask 在前", list(req)[0] == "mask", list(req))
 check("mask 类型是 MASK", req["mask"][0] == "MASK")
@@ -204,8 +210,8 @@ print("== 十、词表与文档登记 ==")
 nd = json.load(open(os.path.join(PKG, "locales/zh/nodeDefs.json"), encoding="utf-8"))
 tr = json.load(open(os.path.join(PKG, "translations/zh-CN/Nodes/ComfyUI-QG-Multipack.json"),
                     encoding="utf-8"))
-check("nodeDefs 30 节点", len(nd) == 30, str(len(nd)))
-check("translations 30 节点", len(tr) == 30, str(len(tr)))
+check("nodeDefs 32 节点", len(nd) == 32, str(len(nd)))
+check("translations 32 节点", len(tr) == 32, str(len(tr)))
 check("两套都登记 QG_MaskToSeg", "QG_MaskToSeg" in nd and "QG_MaskToSeg" in tr)
 e = nd["QG_MaskToSeg"]
 check("nodeDefs 有 display_name", e.get("display_name") == "QG 遮罩到 Seg")
@@ -219,7 +225,7 @@ check("translations 无恒等翻译",
 readme = open(os.path.join(PKG, "README.md"), encoding="utf-8").read()
 check("README 节点表登记", "| `QG_MaskToSeg` | QG 遮罩到 Seg |" in readme)
 check("README 专章", "### `QG_MaskToSeg` 遮罩到 Seg" in readme)
-check("README 节点数 30", "本节覆盖全部 30 个节点" in readme)
+check("README 节点数 35", "本节覆盖全部 32 个节点" in readme)
 init_src = open(os.path.join(PKG, "__init__.py"), encoding="utf-8").read()
 check("__init__ 注册新节点", "from . import qg_mask_to_seg as _mask_to_seg" in init_src)
 

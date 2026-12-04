@@ -43,3 +43,6 @@ ISSUES.md
 
 # 2026-11-25 移除已迁移节点的脚本备份目录（回滚用，不入库）
 _migrated_backup_*/
+
+# V1→V3 迁移逐批备份（backup/v3-migration-batch*，回滚用，不入库）
+backup/

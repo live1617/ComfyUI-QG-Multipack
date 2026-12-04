@@ -33,6 +33,8 @@ import numpy as np
 import torch
 from PIL import Image
 
+from comfy_api.latest import io
+
 from . import _face_helpers
 # 🔴 2026-11-25：qg_dual_color_picker.py 已随颜色节点搬去 ComfyUI-QG-tools。
 # 本节点只借它的 normalize_hex，这里把那一份内联进来，避免为了一个函数
@@ -125,34 +127,40 @@ def _to_tensor(pil_image):
     return torch.from_numpy(arr)[None,]
 
 
-class QGFaceAlign:
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "target_image": ("IMAGE",),
-                "confidence": ("FLOAT", {
-                    "default": DEFAULT_CONFIDENCE,
-                    "min": 0.0, "max": 1.0, "step": 0.1,
-                }),
-                "angle_align": ("BOOLEAN", {"default": True}),
-                "fill_mode": (MODE_CHOICES, {"default": "border_color"}),
-                "custom_fill_color": ("STRING", {"default": DEFAULT_FILL_COLOR}),
-            },
-            "optional": {
-                "reference_image": ("IMAGE",),
-            }
-        }
-
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("image",)
-    FUNCTION = "align"
+class QGFaceAlign(io.ComfyNode):
     CATEGORY = "QG 工具"
     DESCRIPTION = (
         "Align the face of the target image to the reference face: scale by "
         "face-area ratio, rotate by eye-line angle difference and crop to the "
         "reference size; without a reference it only levels the target face."
     )
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_FaceAlign",
+            display_name="QG 面部对齐",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            inputs=[
+                io.Image.Input("target_image"),
+                io.Float.Input("confidence", default=DEFAULT_CONFIDENCE,
+                               min=0.0, max=1.0, step=0.1),
+                io.Boolean.Input("angle_align", default=True),
+                io.Combo.Input("fill_mode", options=list(MODE_CHOICES),
+                               default="border_color"),
+                io.String.Input("custom_fill_color", default=DEFAULT_FILL_COLOR),
+                io.Image.Input("reference_image", optional=True),
+            ],
+            outputs=[io.Image.Output("image")],
+        )
+
+    @classmethod
+    def execute(cls, target_image, confidence, angle_align, fill_mode,
+                custom_fill_color, reference_image=None):
+        return io.NodeOutput(*cls().align(
+            target_image, confidence, angle_align, fill_mode,
+            reference_image, custom_fill_color))
 
     def align(self, target_image, confidence, angle_align, fill_mode,
               reference_image=None, custom_fill_color=DEFAULT_FILL_COLOR):

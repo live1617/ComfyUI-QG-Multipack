@@ -19,6 +19,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import qg_v3_contract  # noqa: E402
 
 FAILED = 0
 TOTAL = 0
@@ -54,17 +56,26 @@ def main():
     cls = mod.NODE_CLASS_MAPPINGS["QG_IDPhotoParams"]
 
     print("\n[1] 输出槽契约（追加在末尾）")
+    types, names, _ = qg_v3_contract.outputs_of(cls)
     check("注册 key 仍为 QG_IDPhotoParams",
           list(mod.NODE_CLASS_MAPPINGS) == ["QG_IDPhotoParams"])
-    check("五个返回槽", len(cls.RETURN_TYPES) == 5, str(cls.RETURN_TYPES))
-    check("第五槽是 STRING", cls.RETURN_TYPES[4] == "STRING")
+    check("五个返回槽", len(types) == 5, str(types))
+    check("第五槽是 STRING", types[4] == "STRING")
     check("输出名 = params/width/height/dpi/color_text",
-          cls.RETURN_NAMES == ("params", "width", "height", "dpi", "color_text"),
-          str(cls.RETURN_NAMES))
+          names == ("params", "width", "height", "dpi", "color_text"),
+          str(names))
     check("前四槽保持原样（老连线不错位）",
-          cls.RETURN_TYPES[:4] == (mod.PARAM_TYPE, "INT", "INT", "INT"))
-    check("五条 tooltip 齐备", len(cls.RETURN_TOOLTIPS) == 5)
-    check("FUNCTION 指向 build", cls.FUNCTION == "build" and callable(cls.build))
+          types[:4] == (mod.PARAM_TYPE, "INT", "INT", "INT"))
+    # V1 时代写的是 RETURN_TOOLTIPS（ComfyUI 只认 OUTPUT_TOOLTIPS），真机一直
+    # 无输出提示；ISSUES #226 收尾时改用 V3 Output(tooltip=) 补回，五槽都要有。
+    _tips = qg_v3_contract.as_v1(cls)["output_tooltips"]
+    check("五条输出提示都已生效", len(_tips) == 5, str(_tips))
+    check("输出提示都是非空中文",
+          all(isinstance(t, str) and t.strip() and not t.isascii() for t in _tips),
+          str(_tips))
+    check("width 槽提示讲像素宽", "像素宽" in _tips[1], _tips[1])
+    check("color_text 槽提示讲 #RRGGBB", "#RRGGBB" in _tips[4], _tips[4])
+    check("build 方法仍在（execute 转发到它）", callable(cls.build))
 
     print("\n[2] 主色文本解析（与下游渲染同源）")
     node = cls()

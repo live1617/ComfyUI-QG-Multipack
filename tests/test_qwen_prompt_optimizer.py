@@ -34,6 +34,7 @@ sys.path.insert(0, str(HERE))
 
 import comfy.cli_args  # noqa: E402
 from ref_helper import ref_root, require_ref  # noqa: E402
+import qg_v3_contract as _contract  # noqa: E402 - V1/V3 共用读取层
 
 comfy.cli_args.args.cpu = True
 
@@ -322,7 +323,7 @@ def main():
           status_of(ours_node) == status_of(ref_node))
 
     # ============ 11. INPUT_TYPES 逐项对照 ============
-    ours_it = ours_node.QG_QwenPromptOptimizer.INPUT_TYPES()
+    ours_it = _contract.inputs_v1(ours_node.QG_QwenPromptOptimizer)
     ref_it = ref_node.QwenImagePromptOptimizer.INPUT_TYPES()
     for section in ("required", "optional", "hidden"):
         check(f"INPUT_TYPES.{section} 键一致",
@@ -331,14 +332,16 @@ def main():
     for key in ref_it["required"]:
         a, b = ours_it["required"][key], ref_it["required"][key]
         check(f"INPUT_TYPES.required[{key}] 一致", a == b, f"{a} vs {b}")
+    _ours_types, _ours_names, _ = _contract.outputs_of(
+        ours_node.QG_QwenPromptOptimizer)
     check("RETURN_TYPES 一致",
-          ours_node.QG_QwenPromptOptimizer.RETURN_TYPES == ref_node.QwenImagePromptOptimizer.RETURN_TYPES)
+          _ours_types == tuple(ref_node.QwenImagePromptOptimizer.RETURN_TYPES))
     check("RETURN_NAMES 一致",
-          ours_node.QG_QwenPromptOptimizer.RETURN_NAMES == ref_node.QwenImagePromptOptimizer.RETURN_NAMES)
+          _ours_names == tuple(ref_node.QwenImagePromptOptimizer.RETURN_NAMES))
     check("IS_CHANGED 一致",
-          ours_node.QG_QwenPromptOptimizer.IS_CHANGED(种子值=-5)
+          _contract.fingerprint_of(ours_node.QG_QwenPromptOptimizer, 种子值=-5)
           == ref_node.QwenImagePromptOptimizer.IS_CHANGED(种子值=-5)
-          and ours_node.QG_QwenPromptOptimizer.IS_CHANGED(种子值=2**40)
+          and _contract.fingerprint_of(ours_node.QG_QwenPromptOptimizer, 种子值=2**40)
           == ref_node.QwenImagePromptOptimizer.IS_CHANGED(种子值=2**40))
 
     # ============ 12. optimize 场景矩阵（fake runtime 录制入参）============

@@ -36,6 +36,8 @@ import json
 import re
 from pathlib import Path
 
+from comfy_api.latest import io
+
 try:
     from server import PromptServer
     from aiohttp import web
@@ -199,6 +201,15 @@ def scan_templates(root=None, force=False):
     if not categories:
         categories = [_EMPTY_CATEGORY]
         templates[_EMPTY_CATEGORY] = []
+    else:
+        # 分类按名称开头的数字升序排列（1. 服装_女士 → 7. 发型_男士）。
+        # 多根合并时用户根先扫，若用户根补了「2. 服装_男士」会插到内置
+        # 「1. 服装_女士」前面，下拉顺序就乱了；这里统一按编号归位。
+        # 无编号的自定义分类排在有编号的后面，同编号再按名称字符串排序。
+        def _cat_sort_key(name):
+            m = re.match(r"\s*(\d+)", name)
+            return (0, int(m.group(1)), name) if m else (1, 0, name)
+        categories.sort(key=_cat_sort_key)
 
     _SCAN_CACHE.update({"key": sig, "categories": categories,
                         "templates": templates, "files": files})
@@ -267,28 +278,9 @@ def resolve_image(category, filename, root=None):
     return None
 
 
-class QGIDPhotoOutfit:
+class QGIDPhotoOutfit(io.ComfyNode):
     """证件照服装发型选择：前端面板选模板，后端透传提示词。"""
 
-    @classmethod
-    def _refresh(cls):
-        cls._categories, cls._templates, cls._files = scan_templates()
-        return cls._categories
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        cats = list(scan_templates()[0])
-        return {
-            "required": {
-                "style": (cats,),
-                "prompt_output": ("STRING", {"default": "", "multiline": True}),
-            },
-            "hidden": {"unique_id": "UNIQUE_ID"},
-        }
-
-    RETURN_TYPES = ("STRING",)
-    RETURN_NAMES = ("提示词",)
-    FUNCTION = "execute"
     CATEGORY = "QG 工具"
     DESCRIPTION = ("证件照服装/发型模板选择：节点面板里浏览缩略图、搜索、点选模板，"
                    "选中模板的服装/发型提示词写进提示词控件输出给下游（可直接接 "
@@ -296,7 +288,36 @@ class QGIDPhotoOutfit:
                    "女童/男童/老年服装 + 女士/男士发型，均配提示词），开箱即用；还可往 "
                    "ComfyUI/models/id_photo/ 放自己的分类或补图，两边合并显示。")
 
-    def execute(self, style, prompt_output="", unique_id=None):
+    @classmethod
+    def _refresh(cls):
+        cls._categories, cls._templates, cls._files = scan_templates()
+        return cls._categories
+
+    @classmethod
+    def define_schema(cls):
+        cats = list(scan_templates()[0])
+        return io.Schema(
+            node_id="QG_IDPhotoOutfit",
+            display_name="QG 证件照服装发型",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            inputs=[
+                io.Combo.Input("style", options=cats),
+                io.String.Input("prompt_output", default="", multiline=True),
+            ],
+            # 中文输出名照抄原 RETURN_NAMES；hidden 用 V3 枚举，契约层
+            # _hidden() 会把 V1 视图的单元素 tuple 拆回裸 UNIQUE_ID。
+            outputs=[io.String.Output("提示词")],
+            hidden=[io.Hidden.unique_id],
+        )
+
+    @classmethod
+    def execute(cls, style, prompt_output="", **kwargs):
+        # 原 V1 方法签名带 unique_id（hidden）；V3 由 cls.hidden 注入，
+        # 该方法体不用它，故不必显式取出。
+        return io.NodeOutput(*cls()._execute_impl(style, prompt_output))
+
+    def _execute_impl(self, style, prompt_output="", unique_id=None):
         return (prompt_output or "",)
 
 

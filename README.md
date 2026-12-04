@@ -1,6 +1,6 @@
 # QG 工具（ComfyUI-QG-Multipack）
 
-> 当前版本：**v2.24.2** ｜ 版本号真源在插件根目录 `VERSION` 文件；每次修改节点后递增版本号，并打包备份到 `D:\插件开发\ComfyUI-QG-Multipack-vX.Y.Z.zip`。
+> 当前版本：**v2.26.0** ｜ 版本号真源在插件根目录 `VERSION` 文件；每次修改节点后递增版本号，并打包备份到 `D:\插件开发\ComfyUI-QG-Multipack-vX.Y.Z.zip`。
 
 ComfyUI 自定义节点包，界面里的品牌名是「QG 工具」，节点都收在 **添加节点 → QG 工具** 分类下。
 
@@ -53,13 +53,13 @@ ComfyUI 自定义节点包，界面里的品牌名是「QG 工具」，节点都
 
 三份都由 8177 真机 `/object_info` 生成控件默认值与连线类型。前两份曾用真机前端验证过 `graphToPrompt()` 成立；本轮三份又统一按 `graphToPrompt` 的规则转成 API prompt 提交给 8177，全部 `node_errors={}`、执行 `success`（全链路 2 组图 / 模板 1 组 / 离线 2 组）：节点与连线完整、无未知节点、无断链。画布上的「使用说明」便签写了每一步该做什么，也写清哪些资源已随包、哪些仍需按需下载。
 
-> **2026-11-25 迁移说明**：取色器 / 颜色转换 / 自定义颜色 / 主色提取 / 图像批次组合 / 图像合成 / 遮罩次序过滤 / 图像与遮罩预览 已迁至 **ComfyUI-QG-tools**（同名节点，装那个即可）。
+> **2026-11-25 迁移说明**：取色器 / 颜色转换 / 自定义颜色 / 主色提取 / 图像批次组合 / 图像合成 / 遮罩次序过滤 / 图像与遮罩预览 / 运行计时器 / 便签 已迁至 **ComfyUI-QG-tools**（同名功能，装那个即可）。
 
 ## 各节点使用说明
 
-下面按一条典型工作流的**数据流顺序**排：图进画布 → 矫正朝向 → 对齐分辨率 → 抠图 / 反推 → 优化 / 翻译提示词 → 采样；最后四个是纯画布辅助节点，跟数据流无关，放末尾。
+下面按一条典型工作流的**数据流顺序**排：图进画布 → 矫正朝向 → 对齐分辨率 → 抠图 / 反推 → 优化 / 翻译提示词 → 采样；末尾是谷歌翻译。
 
-本节覆盖全部 30 个节点（含并入的证件照 / 排版 / 拼版 / 水印 7 个节点，以及自 QG-tools 中转移植的谷歌翻译）。
+本节覆盖全部 32 个节点（含并入的证件照 / 排版 / 拼版 / 水印 7 个节点，以及自 QG-tools 中转移植的谷歌翻译）。
 
 每节固定四块：作用、怎么接线、控件说明、输出怎么接。参数默认值都是「拖出来就是能跑」的那一档，先把默认值跑通再调。
 
@@ -101,7 +101,7 @@ weights。**用户自己放的同名权重优先**，内置副本只在用户目
 
 ### 来源：哪些是原创，哪些是搬运
 
-30 个节点里 28 个自行实现或按 GPL 移植并声明，2 个按 MIT 移植（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植）。逐节点的上游/参考对象、逐行相似度口径与数值、以及几个容易误会的点，见 **[SOURCE-NOTES.md](SOURCE-NOTES.md)**；作者、许可证全文与逐项代码拆分见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+32 个节点里 28 个自行实现或按 GPL 移植并声明，4 个按 MIT 移植或合并（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植、`QG_BEN3RemoveBackground` 与 `QG_BEN3UnloadModels` 合并自用户自有 MIT 插件）。逐节点的上游/参考对象、逐行相似度口径与数值、以及几个容易误会的点，见 **[SOURCE-NOTES.md](SOURCE-NOTES.md)**；作者、许可证全文与逐项代码拆分见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 ### `QG_FaceRectify` 人脸自动矫正
 
@@ -221,6 +221,32 @@ Load Image ──▶ image   QG_FaceRectify   image ──▶ 后面的抠图 / 
 - 首次跑某个模型会**自动下载权重**，6.7 GB 那个仓库里挑一个也是几百 MB 起，网络差先设 `HF_ENDPOINT=https://hf-mirror.com`。
 - 同一个模型重复运行不会重新加载；**切换模型会先卸掉上一个**，显存不会叠加。
 - CPU 上极慢（`BiRefNet_lite-matting` 单张 84 秒，`BiRefNet-portrait` 近 5 分钟）。速度实测表见[这里的「速度提醒」](#速度提醒)。
+
+### `QG_BEN3RemoveBackground` / `QG_BEN3UnloadModels` BEN3 抠图
+
+> **来源：用户自有插件合并**。来自 `ComfyUI-BEN3-V3` v1.0.0（2026-12-03），原节点层是 ComfyUI V3 API，合并时改写为本包统一的 V1 风格；推理运行时 `ben3_runtime.py` 沿用原实现（MIT，见 `LICENSE-BEN3-MIT.txt`），另补了 NaN 防护与空批次直通。原插件的 `BEN3V3*` 节点 key 已改为 `QG_BEN3*`，老工作流需重连。
+
+**作用**：BEN3（DINOv3 ViT-B/16 编码器 + DPT 分割头）一体化抠图。一次前向输出三个候选遮罩并由打分头自动选最优，再缩回原尺寸输出 RGBA 前景与 alpha 遮罩。权重加载、缓存、释放都在这一个节点里，不需要单独的 Loader。
+
+**怎么接线**：`Load Image`（或视频帧序列）→ `QG_BEN3RemoveBackground`；`image` 接 Save Image / 合成节点，`mask` 接其它遮罩节点。显存吃紧时在工作流末尾接 `QG_BEN3UnloadModels`，把上游 `image` 接进它的可选口以保证执行顺序。
+
+**控件**（9 个必填）：
+
+| 控件 | 默认值 | 说明 |
+| --- | --- | --- |
+| `images` | — | 单张或批量 IMAGE `[B,H,W,3|4]` |
+| `model_name` | `auto: PramaLLC/BEN3 (ben3.pth)` | 本地 `models/background_removal` 与外部挂载目录里名字含 `ben3` 的权重自动列出；`auto:` 预设首次运行下载 |
+| `precision` | `auto` | `auto`/`fp16`/`bf16`/`fp32`；CPU 恒用 fp32，bf16 不支持时回退 fp16 |
+| `image_size` | `1024` | 推理分辨率，256–2048 步长 16；改这个值不重载权重 |
+| `batch_size` | `4` | 每次前向帧数，1–64；显存不足调小 |
+| `background` | `transparent` | `transparent` 出 RGBA；`black`/`white`/`green`/`custom` 出合成到纯色的 RGB |
+| `custom_color_hex` | `#00FF00` | `custom` 模式的背景色 |
+| `invert_mask` | `False` | 反转 MASK 与 alpha |
+| `keep_model_loaded` | `True` | 关掉则执行后把模型移回 CPU 并清显存 |
+
+**输出**：`image`（RGBA 或纯色底 RGB）、`mask`（8 位 alpha，`[B,H,W]`，白=前景）。
+
+**显存**：按（权重路径, 精度, 文件 mtime）缓存，默认最多驻留 2 个实例；环境变量 `BEN3_MAX_CACHED_MODELS=1` 最省显存。DINOv3 编码器权重约 464 MB，适用 DINOv3 License（见 `DINOV3-LICENSE.md`）。外部挂载权重可通过 `extra_model_paths.yaml` 的 `background_removal` 键或任意键（文件名含 `ben3`）识别。
 
 ### `QG_QwenTextEncode` + `QG_QwenRestore` Qwen Image 2.1 文本编码 / 还原画布
 
@@ -379,7 +405,7 @@ MASK(可选) ──▶ mask       latent_width ──▶│                     
 
 > **来源：原创**。`translate_node.py` 只是外壳，逻辑全在自行编写的 `translate_core.py` 里。逐行相似度 1%。
 
-**作用**：把源语言 / 目标语言 / 地址 / 模型 / Key 全摊在节点上的通用翻译器，接任意 OpenAI 兼容接口。
+**作用**：把源语言 / 目标语言摊在节点上的通用翻译器；地址 / 模型 / Key 统一在 `设置 → QG 工具 → API 服务商` 里配置，接任意 OpenAI 兼容接口。
 
 **接线**：
 
@@ -387,7 +413,7 @@ MASK(可选) ──▶ mask       latent_width ──▶│                     
 文本来源 ──▶ text   QG_Translate   text ──▶ 下游
 ```
 
-**控件**（必填三个 + 可选五个）：
+**控件**（必填三个 + 可选五个，其中三个是老工作流的废弃占位）：
 
 | 控件 | 默认 | 说明 |
 | --- | --- | --- |
@@ -395,14 +421,16 @@ MASK(可选) ──▶ mask       latent_width ──▶│                     
 | `provider` | `Zhipu GLM`（本机实测，随配置变化） | 内置厂商 + 设置面板里存的每一条服务商，故意不含 `custom` 空地址占位；本机实测 **14 项**，项数随配置增减。默认值由 `default_service_choice()` 决定（设置里指定的默认 → 第一个填了 Key 的服务商 → 第一个可用项），保证一定落在下拉里。写服务商名 = 用默认模型；写 `服务商/模型` = 指名模型 |
 | `to_lang` | `english` | 9 种语言 |
 | `from_lang`（可选） | `auto` | 源语言。自动判断常出错时手指定，短文本尤其 |
-| `api_url`（可选） | 空 | 填了就覆盖服务商地址，这是接任意第三方中转的口子 |
-| `model`（可选） | 空 | 填了就覆盖服务商默认模型 |
-| `api_key`（可选） | 空 | **留空，Key 存在 `ComfyUI/user/ComfyUI-QG-Multipack/config.json`（设置面板里填）**。这里填的只在本次会话有效，**不会**写进工作流 JSON（发给别人也不带密钥）。本地 Ollama 不需要 |
+| `legacy_addr`（可选·废弃） | 空 | 老工作流占位字段，**值一律忽略**；新配置填在设置面板 |
+| `legacy_model`（可选·废弃） | 空 | 同上 |
+| `legacy_value`（可选·废弃） | 空 | 同上。早年这里填过 Key，现在写入内容会被忽略，也不会进工作流 JSON |
 | `if_fail`（可选） | `output original` | 调用失败时：原样输出继续跑 / 停下并抛出厂商原文 |
 
 **输出**：`text`（STRING）。
 
-**和 `QG_PromptTranslate` 的分工**：这个是通用翻译器，什么都能翻；那个是固定链路快捷版。翻译核心（服务商预设、`config.json` 读写、HTTP、缓存）共用 `translate_core.py`。
+**密钥与请求的分层**：节点文件既不读本地密钥，也不构造 HTTP 请求。服务商解析、密钥读取与网络调用全部集中在 `qg_api_service.py`；密钥只存在 `ComfyUI/user/ComfyUI-QG-Multipack/config.json`，请求只发往设置面板里配置的服务商地址，插件内没有内置回传地址。
+
+**和 `QG_PromptTranslate` 的分工**：这个是通用翻译器，什么都能翻；那个是固定链路快捷版。服务商预设、`config.json` 读写与缓存共用 `translate_core.py`，网络请求共用 `qg_api_service.py`。
 
 **注意**：和反推节点一样**不要挑视觉模型**。`glm-4.6v-flash` 这类高峰期限流 429，纯翻译用 `glm-4-flash` 或 `glm-4.5`。
 
@@ -859,6 +887,16 @@ A5 相纸上的 13 种固定版式：6 种单尺寸网格（小1寸 14 张 / 标
 输出 `IMAGE`（批量逐帧，一帧一张相纸）、`STRING` 版式中文名、`INT` 一张相纸上的份数。
 
 实现上 13 个版式是**数据**：每条版式由若干「横带」组成，横带里是若干「区域」（尺寸 + 行列 + 是否旋转），一个引擎统一算居中与粘贴，几何计算 `layout_plan()` 是纯整数运算、不依赖 PIL，所以 5 档 DPI × 13 版式的「不越界 / 不重叠 / 份数正确」可以离线断言。相对参照规格修掉四处：批量只取第一帧、`ImageOps.expand` 描边撑大照片挤占相邻格、超界被 `paste` 静默裁切、`#ABC` 短 hex 按固定下标切字符串导致异常。
+
+## H3 分块高清修复（已迁出：`ComfyUI-QG-Tiled`）
+
+v2.25.0 起，`QG_H3TiledUpscale`（连同三个内部节点 `QG_H3TileEncode` / `QG_H3TileSample` / `QG_H3TileFinish`）已从本包拆出，成为一个独立插件 **ComfyUI-QG-Tiled**：同一个节点的功能、参数、拼接口径（256 重叠 / 96 羽化 / 逐块 ECC 对齐）与显存策略全部保留，只是换了安装位置，节点在 `添加节点 → QG 分块重绘` 下。
+
+- 升级本包后，旧工作流里这个节点会显示为缺失：装上 QG-Tiled 即恢复，参数不用重设。
+- 更早的三节点工作流（`QG H3 分块条件编码` / `逐块采样` / `拼接还原` 三个独立节点）在 v2.24.x 合并成单节点时就已经要重连，装了 QG-Tiled 也一样：删掉旧的三个，在 `QG 分块重绘` 下换成一个「QG H3 分块高清修复」。
+- 词表、前端状态条、示例工作流、来源与许可声明（GPL 移植，算法层逐行 85.93%）都跟着搬到新插件维护。
+- 插件同时把形态收成 H3 专用：v0.1.x 那三个通用节点（`QG_TileEncode` / `QG_TileSample` / `QG_TileFinish`，曾支持 Qwen 2.1 / FLUX.3 / img2img）不再提供。
+
 ## 简易 Seg 检测三件套（`QG_YoloDetectorLoader` / `QG_SamModelLoader` / `QG_SimpleSegDetector`）
 
 对标 Impact-Pack 的「简易 Seg 检测」：目标检测出框 → SAM 逐框把矩形细化成轮廓 → 打包成段集合。但**三个节点、三种类型全部自己造**：`QG_YOLO_DETECTOR` / `QG_SAM_MODEL` / `QG_SEGS` 都带本包前缀，推理只用 `ultralytics` 和 `segment_anything`（HQ 权重另用 `segment_anything_hq`）两个通用库，**不装 Impact-Pack 也能用**，也不会和 Impact 生态同名撞车。
@@ -980,6 +1018,7 @@ python -m pip install segment-anything-hq
 | --- | --- | --- |
 | `QG_MaskByName` | ComfyUI 内置的 `SAM3_Detect`（`comfy_extras/nodes_sam3.py`），以及 SAM3 权重 `sam3.1_multiplex_fp16.safetensors`（放 `models/checkpoints`，或 `extra_model_paths.yaml` 里配置的任一 checkpoints 目录） | 节点仍在菜单里；下拉里可能列出别的 checkpoint，运行时报「这不是 SAM 3 权重」 |
 | `QG_BiRefNet` | pip：`timm`、`transformers`、`opencv-python`；权重按需从 HuggingFace 下载 | 缺 pip 包时节点能拖出来，**运行时**才报 ImportError；权重首次运行自动下载（见下一节） |
+| `QG_BEN3RemoveBackground` / `QG_BEN3UnloadModels` | pip：`transformers>=4.56`（DINOv3ViTModel）、`opencv-python`；权重按需从 HuggingFace 下载或手动放置 | 缺 transformers 新版时整包加载阶段跳过这两个节点，其余节点不受影响；权重首次运行自动下载 |
 | `QG_FaceRectify` | pip：`dlib-bin`；`opencv-python`；随包的 `shape_predictor_5_face_landmarks.dat` | 缺 `dlib` 时运行报 ImportError；缺 `.dat` 时原图直通并在控制台打一行提示 |
 | `QG_Translate` | 外部大模型 API 与 Key（DeepSeek / Kimi / 通义 / 智谱 / SiliconFlow / OpenRouter / Ollama / 自定义） | 没配 Key 运行会报 401，原因画在节点下方 |
 | `QG_PromptTranslate` | 百度翻译（appid + key），或上面任一 LLM 服务商 | 同上，失败原因同样画在节点下方 |
@@ -1124,11 +1163,10 @@ HF_ENDPOINT=https://hf-mirror.com
 
 ## 已知限制
 
-- **「Nodes 2.0（Vue 节点）」下计时器与流式气泡已单独适配**。ComfyUI 新版前端把节点正文交给 Vue 渲染，LiteGraph 的 `drawNode` 提前返回，`onDrawBackground` / `onDrawForeground` 都不再被调用，所以在节点上直接画的内容会整片消失。本包的做法是在主画布之上叠一张透明 `canvas`（`position:absolute; pointer-events:none`），每帧按画布的平移/缩放换算坐标，只重画计时器面板和流式气泡；正常模式下不会创建这张画布，仍走原来的 `onDrawBackground`，因此不会重复绘制。实测（前端 1.57.4）读数、气泡、缩放 60% / 160% 下的位置与大小都正常。
+- **「Nodes 2.0（Vue 节点）」下流式气泡已单独适配**。ComfyUI 新版前端把节点正文交给 Vue 渲染，LiteGraph 的 `drawNode` 提前返回，`onDrawBackground` / `onDrawForeground` 都不再被调用，所以在节点上直接画的内容会整片消失。本包的做法是在主画布之上叠一张透明 `canvas`（`position:absolute; pointer-events:none`），每帧按画布的平移/缩放换算坐标，只重画流式气泡；正常模式下不会创建这张画布，仍走原来的 `onDrawBackground`，因此不会重复绘制。实测（前端 1.57.4）气泡、缩放 60% / 160% 下的位置与大小都正常。
   （中途试过包 `drawFrontCanvas` 往主画布补画：像素采样证明内容确实画出来了，但 Vue 模式把节点画在另一张 overlay canvas 上、压在主画布之上，补画被完全盖住，所以最终改成独立图层。）
 - **右侧「节点参数」面板里颜色还是原生输入框**。节点画布上的颜色字段已经图形化，但右侧面板由前端 Vue 渲染，ComfyUI 前端（1.5x）没有开放 widget 渲染器的扩展点，扩展侧改不了。
 - **`QG_BiRefNet` 首次加载会给模型定义打两处补丁，但只改副本**。`birefnet.py` 是随权重下载的实现，其中 `from .BiRefNet_config import` 的相对导入、以及 window-attention 里 `mask` 与 `attn` 的 dtype 不一致，在本机都会直接报错。节点把打过补丁的版本写进 `models/background_removal/_qg_patched/`（原文件只读），源文件按 `mtime + 大小` 认版本，上游更新后会自动生成新副本。原文件本来就修好过（patch 前后一致）时直接用原文件，不做任何拷贝；万一连一个可写目录都没有，才退回「就地修」，并在写不进去时给出一条说清两种解决方法的报错。
-- **计时器靠事件判定起停**：`execution_start` 起表，`execution_success` / `execution_error` / `execution_interrupted` 收表，执行中其它节点的 `executing` 事件不参与判定——否则一有节点开始执行就会误停。
 - **改名后旧名会一直留着**：`rules.json` 里每条规则有稳定 `id`，改名时后端自动把旧名记进 `aliases`（最多 8 个），老工作流照常命中，下拉里只显示当前名字。要彻底清掉旧名，删掉这条规则重新建一条即可。
 - **图像反推必须联网、且要有能看图的模型**：本地 Ollama 也要先拉一个视觉模型（如 `qwen2.5vl:7b`）。免费模型（`glm-4.6v-flash`）高峰期会返回 429「访问量过大」，换个模型或等一会儿即可；节点会把接口原文一并报出来。
 

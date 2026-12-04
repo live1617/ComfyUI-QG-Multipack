@@ -36,6 +36,8 @@ import numpy as np
 import torch
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
 
+from comfy_api.latest import io
+
 # Physical photo sizes in centimetres (width, height).
 SIZES_CM = {
     "小1寸": (2.2, 3.2),
@@ -368,7 +370,7 @@ def render_sheet(photo, plan, border_px=0, border_color="#000000",
     return canvas
 
 
-class QGPhotoSheetMixed:
+class QGPhotoSheetMixed(io.ComfyNode):
 
     CATEGORY = "QG 工具"
     DESCRIPTION = (
@@ -386,59 +388,50 @@ class QGPhotoSheetMixed:
     )
 
     @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "image": ("IMAGE", {
-                    "tooltip": "一张证件照。批量输入每帧各出一版，照片按每格的比例居中裁切。",
-                }),
-                "layout": (LAYOUT_KEYS, {
-                    "default": "mix_1_8_2_4",
-                    "tooltip": "十三种 A5 版式之一。存的是固定的英文键，中文名只用来显示。",
-                }),
-                "dpi": ("INT", {
-                    "default": 300, "min": 72, "max": 3000, "step": 1,
-                    "tooltip": "打印分辨率：厘米 × DPI 得到版面像素。照片冲印通用 300 dpi。",
-                }),
-                "border_px": ("INT", {
-                    "default": 1, "min": 0, "max": 50, "step": 1,
-                    "tooltip": "每张照片外圈的边框，单位像素，画在照片内侧，不影响格子位置。",
-                }),
-                "border_color": ("STRING", {
-                    "default": "#000000",
-                    "tooltip": "边框颜色：支持 #RGB、#RRGGBB 或颜色名。填错按黑色处理。",
-                }),
-                "caption": ("STRING", {
-                    "default": "", "multiline": False,
-                    "tooltip": "可选：印在版面下方的文字，后面会自动接上版式名。留空就不印，除非设了字号。",
-                }),
-                "font": (font_choices(), {
-                    "default": "<default>",
-                    "tooltip": "文字字体。随包的 OFL 字体 NotoSansSC-VF.ttf 排在最前，能"
-                               "显示中文；内置点阵字体不行。",
-                }),
-                "font_size": ("INT", {
-                    "default": 0, "min": 0, "max": 200, "step": 1,
-                    "tooltip": "文字大小（像素）。0 关闭文字。",
-                }),
-                "fit_to_paper": ("BOOLEAN", {
-                    "default": True,
-                    "label_on": "Shrink to Fit", "label_off": "Error Out",
-                    "tooltip": "版面放不下时整体等比缩小。关掉就直接报错并给出像素数字，而不是悄悄裁掉。",
-                }),
-            },
-        }
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_PhotoSheetMixed",
+            display_name="QG 照片拼版（混合）",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            inputs=[
+                io.Image.Input("image",
+                    tooltip="一张证件照。批量输入每帧各出一版，照片按每格的比例居中裁切。"),
+                io.Combo.Input("layout", options=LAYOUT_KEYS, default="mix_1_8_2_4",
+                    tooltip="十三种 A5 版式之一。存的是固定的英文键，中文名只用来显示。"),
+                io.Int.Input("dpi", default=300, min=72, max=3000, step=1,
+                    tooltip="打印分辨率：厘米 × DPI 得到版面像素。照片冲印通用 300 dpi。"),
+                io.Int.Input("border_px", default=1, min=0, max=50, step=1,
+                    tooltip="每张照片外圈的边框，单位像素，画在照片内侧，不影响格子位置。"),
+                io.String.Input("border_color", default="#000000",
+                    tooltip="边框颜色：支持 #RGB、#RRGGBB 或颜色名。填错按黑色处理。"),
+                # V1 显式 multiline:false，靠契约层 _KEEP_MULTILINE_FALSE 白名单保留。
+                io.String.Input("caption", default="",
+                    tooltip="可选：印在版面下方的文字，后面会自动接上版式名。留空就不印，除非设了字号。"),
+                io.Combo.Input("font", options=font_choices(), default="<default>",
+                    tooltip="文字字体。随包的 OFL 字体 NotoSansSC-VF.ttf 排在最前，能"
+                            "显示中文；内置点阵字体不行。"),
+                io.Int.Input("font_size", default=0, min=0, max=200, step=1,
+                    tooltip="文字大小（像素）。0 关闭文字。"),
+                io.Boolean.Input("fit_to_paper", default=True,
+                    label_on="Shrink to Fit", label_off="Error Out",
+                    tooltip="版面放不下时整体等比缩小。关掉就直接报错并给出像素数字，而不是悄悄裁掉。"),
+            ],
+            outputs=[
+                io.Image.Output("sheet", tooltip="每输入一帧出一张 A5 版，尺寸 = 纸型 × dpi。"),
+                io.String.Output("layout_name", tooltip="所选版式的中文名（只用于显示）。"),
+                io.Int.Output("total", tooltip="一版上的照片份数。"),
+            ],
+        )
 
-    RETURN_TYPES = ("IMAGE", "STRING", "INT")
-    RETURN_NAMES = ("sheet", "layout_name", "total")
-    FUNCTION = "execute"
-    OUTPUT_TOOLTIPS = (
-        "每输入一帧出一张 A5 版，尺寸 = 纸型 × dpi。",
-        "所选版式的中文名（只用于显示）。",
-        "一版上的照片份数。",
-    )
+    @classmethod
+    def execute(cls, image, layout, dpi, border_px, border_color,
+                caption, font, font_size, fit_to_paper=True):
+        return io.NodeOutput(*cls()._execute_impl(
+            image, layout, dpi, border_px, border_color,
+            caption, font, font_size, fit_to_paper))
 
-    def execute(self, image, layout, dpi, border_px, border_color,
+    def _execute_impl(self, image, layout, dpi, border_px, border_color,
                 caption, font, font_size, fit_to_paper=True):
         plan = layout_plan(layout, dpi, bool(fit_to_paper))
         batch = image if image.dim() == 4 else image.unsqueeze(0)

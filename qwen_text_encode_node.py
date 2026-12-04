@@ -25,6 +25,8 @@ import comfy.model_management
 import comfy.utils
 import node_helpers
 
+from comfy_api.latest import io
+
 
 MAX_IMAGES = 10
 ROUND_TO = 32
@@ -213,31 +215,44 @@ def _prepare_vision_image(image):
     return rgb
 
 
-class QG_QwenTextEncode:
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "clip": ("CLIP",),
-                "prompt": ("STRING", {"default": "", "multiline": True, "dynamicPrompts": True}),
-                "negative_prompt": ("STRING", {"default": "", "multiline": True, "dynamicPrompts": True}),
-                "latent_width": ("INT", {"default": 1024, "min": ROUND_TO, "max": MAX_RESOLUTION, "step": ROUND_TO}),
-                "latent_height": ("INT", {"default": 1024, "min": ROUND_TO, "max": MAX_RESOLUTION, "step": ROUND_TO}),
-                "mode": (["裁剪", "填充"], {"default": "填充"}),
-                "ref_image_size": (REFERENCE_SIZE_OPTIONS, {"default": "自动"}),
-            },
-            "optional": {
-                "vae": ("VAE",),
-                "mask": ("MASK", {"tooltip": "图1的局部采样遮罩：白色区域修改，黑色区域保护。"}),
-                **{f"image_{index:02d}": ("IMAGE",) for index in range(1, MAX_IMAGES + 1)},
-            },
-        }
-
-    RETURN_TYPES = ("CONDITIONING", "CONDITIONING", "LATENT", RESTORE_INFO_TYPE)
-    RETURN_NAMES = ("positive", "negative", "latent", "info")
-    FUNCTION = "encode"
+class QG_QwenTextEncode(io.ComfyNode):
     CATEGORY = "QG 工具"
     DESCRIPTION = "Qwen Image 2.1 conditioning with stable reference slots and aspect-safe reference sizing."
+
+    @classmethod
+    def define_schema(cls):
+        inputs = [
+            io.Custom("CLIP").Input("clip"),
+            io.String.Input("prompt", default="", multiline=True, dynamic_prompts=True),
+            io.String.Input("negative_prompt", default="", multiline=True, dynamic_prompts=True),
+            io.Int.Input("latent_width", default=1024, min=ROUND_TO, max=MAX_RESOLUTION, step=ROUND_TO),
+            io.Int.Input("latent_height", default=1024, min=ROUND_TO, max=MAX_RESOLUTION, step=ROUND_TO),
+            io.Combo.Input("mode", options=["裁剪", "填充"], default="填充"),
+            io.Combo.Input("ref_image_size", options=REFERENCE_SIZE_OPTIONS, default="自动"),
+            io.Custom("VAE").Input("vae", optional=True),
+            io.Mask.Input("mask", optional=True, tooltip=
+                "图1的局部采样遮罩：白色区域修改，黑色区域保护。"),
+        ]
+        # 10 个 IMAGE 可选插槽，与 V1 的 image_01..image_10 逐项对应。
+        inputs += [io.Image.Input(f"image_{index:02d}", optional=True)
+                   for index in range(1, MAX_IMAGES + 1)]
+        return io.Schema(
+            node_id="QG_QwenTextEncode",
+            display_name="QG Qwen Image 2.1 文本编码",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            inputs=inputs,
+            outputs=[
+                io.Conditioning.Output("positive"),
+                io.Conditioning.Output("negative"),
+                io.Latent.Output("latent"),
+                io.Custom(RESTORE_INFO_TYPE).Output("info"),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, **kwargs):
+        return io.NodeOutput(*cls().encode(**kwargs))
 
     def encode(self, clip, prompt, negative_prompt, mode, latent_width, latent_height, vae=None, mask=None, ref_image_size="自动", **kwargs):
         latent_width = _round_latent_size(latent_width)
@@ -349,21 +364,27 @@ class QG_QwenTextEncode:
         return positive, negative, latent, restore_info
 
 
-class QG_QwenRestore:
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "image": ("IMAGE",),
-                "info": (RESTORE_INFO_TYPE,),
-            },
-        }
-
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("image",)
-    FUNCTION = "restore"
+class QG_QwenRestore(io.ComfyNode):
     CATEGORY = "QG 工具"
     DESCRIPTION = "Removes the black canvas added by Text Encode Qwen Image 2.1 GH fill mode."
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_QwenRestore",
+            display_name="QG 还原 Qwen Image 2.1 画布",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            inputs=[
+                io.Image.Input("image"),
+                io.Custom(RESTORE_INFO_TYPE).Input("info"),
+            ],
+            outputs=[io.Image.Output("image")],
+        )
+
+    @classmethod
+    def execute(cls, image, info):
+        return io.NodeOutput(*cls().restore(image, info))
 
     def restore(self, image, info):
         if not isinstance(info, dict) or info.get("mode") != "padding":

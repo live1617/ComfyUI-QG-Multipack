@@ -25,6 +25,8 @@ from __future__ import annotations
 import numpy as np
 import torch
 
+from comfy_api.latest import io
+
 _MAX_RESOLUTION = 16384
 
 SEGS_TYPE = "QG_SEGS"
@@ -150,78 +152,74 @@ def _expand_box(box, dilation, extra, width, height):
     return (x0, y0, x1, y1)
 
 
-class QGSimpleSegDetector:
+class QGSimpleSegDetector(io.ComfyNode):
     """把自造检测结果与可选 SAM 精修打包成 QG_SEGS 与 MASK。"""
 
     CATEGORY = "QG 工具"
-    FUNCTION = "detect"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "detector": ("QG_YOLO_DETECTOR", {
-                    "tooltip": "自造检测器对象，由 QG 检测模型加载器输出。",
-                }),
-                "image": ("IMAGE", {
-                    "tooltip": "单张图片。批次大于 1 会直接报错，请先用批次拆分节点逐帧处理。",
-                }),
-                "bbox_threshold": ("FLOAT", {
-                    "default": 0.6, "min": 0.0, "max": 1.0, "step": 0.01,
-                    "tooltip": "检测置信度阈值：低于此分数的框丢弃。",
-                }),
-                "bbox_dilation": ("INT", {
-                    "default": 0, "min": -512, "max": 512, "step": 1,
-                    "tooltip": "框四边膨胀像素：正值外扩、负值收缩，影响裁剪与 SAM 提示框。",
-                }),
-                "crop_factor": ("FLOAT", {
-                    "default": 3.0, "min": 1.0, "max": 100.0, "step": 0.1,
-                    "tooltip": "裁剪系数：每段裁剪区域相对检测框放大的倍数，记入 SEG 元数据。",
-                }),
-                "drop_size": ("INT", {
-                    "default": 10, "min": 1, "max": _MAX_RESOLUTION, "step": 1,
-                    "tooltip": "最小尺寸：宽或高小于该像素数的段丢弃。",
-                }),
-                "sub_threshold": ("FLOAT", {
-                    "default": 0.7, "min": 0.0, "max": 1.0, "step": 0.01,
-                    "tooltip": "SAM 二值化阈值：越高遮罩越保守，只保留 SAM 更有把握的核心区域。",
-                }),
-                "sub_dilation": ("INT", {
-                    "default": 0, "min": -512, "max": 512, "step": 1,
-                    "tooltip": "SAM 提示框在框膨胀之上再膨胀的像素，正值外扩。",
-                }),
-                "sub_bbox_expansion": ("INT", {
-                    "default": 0, "min": 0, "max": 1000, "step": 1,
-                    "tooltip": "SAM 提示框四边额外扩展的像素，给 SAM 更多上下文。",
-                }),
-                "sam_mask_hint_threshold": ("FLOAT", {
-                    "default": 0.7, "min": 0.0, "max": 1.0, "step": 0.01,
-                    "tooltip": "SAM 打分低于该值的段直接丢弃（质量过滤），0 表示不过滤。",
-                }),
-                "post_dilation": ("INT", {
-                    "default": 0, "min": -512, "max": 512, "step": 1,
-                    "tooltip": "对最终每段遮罩做膨胀（负值收缩）的像素数，0 不处理。",
-                }),
-            },
-            "optional": {
-                "sam_model": ("QG_SAM_MODEL", {
-                    "tooltip": "可选 SAM 模型（QG SAM 模型加载器输出）。给了就把检测框细化成轮廓；不给则直接用矩形框作遮罩。",
-                }),
-            },
-        }
-
-    RETURN_TYPES = (SEGS_TYPE, "MASK")
-    RETURN_NAMES = ("segs", "MASK")
-    OUTPUT_TOOLTIPS = (
-        "自造 QG_SEGS 容器：每段的框、标签、打分与遮罩；只能接本包下游。",
-        "遮罩批次 [N,H,W]，每段一帧，可直接接本包的遮罩类节点。",
-    )
     DESCRIPTION = (
         "Runs a self-contained QG detector on a single image, optionally refines each "
         "box into a silhouette with a self-contained SAM model, and returns native "
         "QG_SEGS plus a MASK batch. Independent of Impact-Pack."
     )
     SEARCH_ALIASES = ["Seg检测", "简易Seg", "目标分割", "SAM 检测"]
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_SimpleSegDetector",
+            display_name="QG 简易 Seg 检测",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.Custom("QG_YOLO_DETECTOR").Input("detector", tooltip=
+                    "自造检测器对象，由 QG 检测模型加载器输出。"),
+                io.Image.Input("image", tooltip=
+                    "单张图片。批次大于 1 会直接报错，请先用批次拆分节点逐帧处理。"),
+                io.Float.Input("bbox_threshold", default=0.6, min=0.0, max=1.0,
+                               step=0.01, tooltip=
+                    "检测置信度阈值：低于此分数的框丢弃。"),
+                io.Int.Input("bbox_dilation", default=0, min=-512, max=512, step=1, tooltip=
+                    "框四边膨胀像素：正值外扩、负值收缩，影响裁剪与 SAM 提示框。"),
+                io.Float.Input("crop_factor", default=3.0, min=1.0, max=100.0,
+                               step=0.1, tooltip=
+                    "裁剪系数：每段裁剪区域相对检测框放大的倍数，记入 SEG 元数据。"),
+                io.Int.Input("drop_size", default=10, min=1, max=_MAX_RESOLUTION,
+                             step=1, tooltip=
+                    "最小尺寸：宽或高小于该像素数的段丢弃。"),
+                io.Float.Input("sub_threshold", default=0.7, min=0.0, max=1.0,
+                               step=0.01, tooltip=
+                    "SAM 二值化阈值：越高遮罩越保守，只保留 SAM 更有把握的核心区域。"),
+                io.Int.Input("sub_dilation", default=0, min=-512, max=512, step=1, tooltip=
+                    "SAM 提示框在框膨胀之上再膨胀的像素，正值外扩。"),
+                io.Int.Input("sub_bbox_expansion", default=0, min=0, max=1000, step=1,
+                             tooltip=
+                    "SAM 提示框四边额外扩展的像素，给 SAM 更多上下文。"),
+                io.Float.Input("sam_mask_hint_threshold", default=0.7, min=0.0,
+                               max=1.0, step=0.01, tooltip=
+                    "SAM 打分低于该值的段直接丢弃（质量过滤），0 表示不过滤。"),
+                io.Int.Input("post_dilation", default=0, min=-512, max=512, step=1,
+                             tooltip=
+                    "对最终每段遮罩做膨胀（负值收缩）的像素数，0 不处理。"),
+                io.Custom("QG_SAM_MODEL").Input("sam_model", optional=True, tooltip=
+                    "可选 SAM 模型（QG SAM 模型加载器输出）。给了就把检测框细化成轮廓；不给则直接用矩形框作遮罩。"),
+            ],
+            outputs=[
+                io.Custom(SEGS_TYPE).Output("segs", tooltip=
+                    "自造 QG_SEGS 容器：每段的框、标签、打分与遮罩；只能接本包下游。"),
+                io.Mask.Output("MASK", tooltip=
+                    "遮罩批次 [N,H,W]，每段一帧，可直接接本包的遮罩类节点。"),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, detector, image, bbox_threshold, bbox_dilation, crop_factor,
+                drop_size, sub_threshold, sub_dilation, sub_bbox_expansion,
+                sam_mask_hint_threshold, post_dilation, sam_model=None):
+        return io.NodeOutput(*cls().detect(
+            detector, image, bbox_threshold, bbox_dilation, crop_factor,
+            drop_size, sub_threshold, sub_dilation, sub_bbox_expansion,
+            sam_mask_hint_threshold, post_dilation, sam_model))
 
     def detect(self, detector, image, bbox_threshold, bbox_dilation, crop_factor,
                drop_size, sub_threshold, sub_dilation, sub_bbox_expansion,

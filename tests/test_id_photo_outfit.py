@@ -15,7 +15,10 @@ import tempfile
 from PIL import Image
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, PKG)
+sys.path.insert(0, HERE)
+import qg_v3_contract  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location(
     "qg_id_photo_outfit_under_test", os.path.join(PKG, "qg_id_photo_outfit.py"),
@@ -168,14 +171,16 @@ check("resolve：旧长文件名回退（磁盘同为长名，同短标题）",
 IPO._template_root = lambda: root
 
 node = IPO.QGIDPhotoOutfit()
-inp = node.INPUT_TYPES()
+_cls = IPO.QGIDPhotoOutfit
+inp = qg_v3_contract.inputs_v1(_cls)
+_types, _names, _ = qg_v3_contract.outputs_of(_cls)
 check("契约：注册 key", "QG_IDPhotoOutfit" in IPO.NODE_CLASS_MAPPINGS)
 check("契约：显示名",
       IPO.NODE_DISPLAY_NAME_MAPPINGS["QG_IDPhotoOutfit"] == "QG 证件照服装发型")
-check("契约：RETURN_TYPES", node.RETURN_TYPES == ("STRING",))
-check("契约：RETURN_NAMES", node.RETURN_NAMES == ("提示词",))
+check("契约：RETURN_TYPES", _types == ("STRING",))
+check("契约：RETURN_NAMES", _names == ("提示词",))
 check("契约：FUNCTION/CATEGORY",
-      node.FUNCTION == "execute" and node.CATEGORY == "QG 工具")
+      callable(_cls.execute) and _cls.CATEGORY == "QG 工具")
 check("契约：输入下拉含扫描到的分类",
       set(inp["required"]["style"][0]) >= {"1. 服装_女士", "2. 服装_男士"},
       inp["required"]["style"][0])
@@ -203,7 +208,7 @@ check("i18n：translations 标题与 inputs",
       tr_entry.get("title") == "QG 证件照服装发型"
       and tr_entry.get("inputs", {}).get("style") == "风格类型"
       and tr_entry.get("inputs", {}).get("prompt_output") == "提示词")
-check("i18n：两份词表节点数一致（随包 30 节点）", len(nd) == len(tr) == 30,
+check("i18n：两份词表节点数一致（随包 32 节点）", len(nd) == len(tr) == 32,
       "%d/%d" % (len(nd), len(tr)))
 
 js_path = os.path.join(PKG, "web", "qg_id_photo_outfit.js")
@@ -221,8 +226,8 @@ check("注册：__init__.py 导入块", "qg_id_photo_outfit" in init_src)
 
 readme = open(os.path.join(PKG, "README.md"), encoding="utf-8").read()
 check("README：一览表登记", "QG_IDPhotoOutfit" in readme)
-check("README：覆盖节点数与包内一致", "覆盖全部 30 个节点" in readme)
-check("README：概括句与包内一致", "30 个节点里 28 个" in readme)
+check("README：覆盖节点数与包内一致", "覆盖全部 32 个节点" in readme)
+check("README：概括句与包内一致", "32 个节点里 28 个" in readme)
 check("README：新章节含素材格式", "models/id_photo/" in readme
       and "id_photo_data.json" in readme)
 

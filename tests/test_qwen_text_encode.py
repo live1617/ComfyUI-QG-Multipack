@@ -257,16 +257,20 @@ def main():
         check(f"restore info={info!r} 直通一致", tensors_equal(a, b))
 
     # 4. INPUT_TYPES 对照（控件/选项/默认值/范围）
-    ti_a = ours.QG_QwenTextEncode.INPUT_TYPES()
+    # 本包节点已迁 V3，直读 INPUT_TYPES/RETURN_TYPES 会拿到 V3 基类形态，
+    # 统一走 qg_v3_contract 归一成 V1 视图；上游 GPL 参考保持原样。
+    import qg_v3_contract
+    ti_a = qg_v3_contract.inputs_v1(ours.QG_QwenTextEncode)
     ti_b = ref.TextEncodeQwenImage21GH.INPUT_TYPES()
     check("required 键序一致", list(ti_a["required"]) == list(ti_b["required"]))
     for k in ti_b["required"]:
         va, vb = ti_a["required"][k], ti_b["required"][k]
         check(f"required.{k} 定义一致", list(va) == list(vb), f"{va} vs {vb}")
     check("optional 键一致", list(ti_a["optional"]) == list(ti_b["optional"]))
+    _types, _names, _ = qg_v3_contract.outputs_of(ours.QG_QwenTextEncode)
     check("输出类型/名称一致",
-          ours.QG_QwenTextEncode.RETURN_TYPES == ref.TextEncodeQwenImage21GH.RETURN_TYPES
-          and ours.QG_QwenTextEncode.RETURN_NAMES == ref.TextEncodeQwenImage21GH.RETURN_NAMES)
+          _types == ref.TextEncodeQwenImage21GH.RETURN_TYPES
+          and _names == ref.TextEncodeQwenImage21GH.RETURN_NAMES)
 
     print()
     print("全部通过" if ok else "存在失败项")

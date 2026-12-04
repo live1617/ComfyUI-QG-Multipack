@@ -7,9 +7,9 @@
       "provider": "服务商",
       "to_lang": "目标语言",
       "from_lang": "源语言",
-      "api_url": "接口地址",
-      "model": "模型",
-      "api_key": "API 密钥",
+      "legacy_addr": "旧接口地址（废弃）",
+      "legacy_model": "旧模型（废弃）",
+      "legacy_value": "旧凭据（废弃）",
       "if_fail": "翻译失败时",
       "The text to translate. Type it here or wire a text output in (right-click the field to convert it to an input).": "要翻译的文字。直接在这里输入，或把上游文本接到这个口上（右键字段可转换为输入口）。",
       "Which service to call. A plain name uses that provider's default model; an entry like 'DeepSeek/deepseek-reasoner' picks one specific model. The list is the built-in vendors plus every provider you saved in the settings panel; all of them speak the OpenAI chat format.": "调用哪一条服务商。列表 = 内置厂商 + 你在 设置 → QG 工具 里添加的条目；只写服务商名就用它的默认模型，写成「服务商/模型」可以指名某个模型。地址、模型、Key 都跟着设置面板那条配置走。",
@@ -28,9 +28,9 @@
       "provider": "服务商",
       "to_lang": "目标语言",
       "from_lang": "源语言",
-      "api_url": "接口地址",
-      "model": "模型",
-      "api_key": "API 密钥",
+      "legacy_addr": "旧接口地址（废弃）",
+      "legacy_model": "旧模型（废弃）",
+      "legacy_value": "旧凭据（废弃）",
       "if_fail": "翻译失败时"
     }
   },
@@ -832,5 +832,44 @@
     "outputs": {
       "translated_text": "译文"
     }
+  },
+  "QG_BEN3RemoveBackground": {
+    "title": "QG BEN3 抠图",
+    "description": "BEN3（DINOv3 ViT-B/16 编码器 + DPT 分割头）一体化抠图：内置权重加载与缓存，把图片或视频帧序列按设定分辨率分块推理，一次输出三个候选遮罩并由打分头自动选最优，缩回原尺寸后输出 RGBA 前景和 alpha 遮罩。支持自动下载权重、外部挂载目录识别、fp16/bf16/fp32 精度选择、纯色背景合成与反向遮罩。模型按（权重路径, 精度, 文件修改时间）缓存复用，最多同时驻留 2 个实例，可用环境变量 BEN3_MAX_CACHED_MODELS 调整。",
+    "inputs": {
+      "images": "图像",
+      "model_name": "模型权重",
+      "precision": "精度",
+      "image_size": "推理分辨率",
+      "batch_size": "批次大小",
+      "background": "背景类型",
+      "custom_color_hex": "自定义背景色",
+      "invert_mask": "反转遮罩",
+      "keep_model_loaded": "保留模型显存"
+    },
+    "widgets": {
+      "images": "图像",
+      "model_name": "模型权重",
+      "precision": "精度",
+      "image_size": "推理分辨率",
+      "batch_size": "批次大小",
+      "background": "背景类型",
+      "custom_color_hex": "自定义背景色",
+      "invert_mask": "反转遮罩",
+      "keep_model_loaded": "保留模型显存"
+    },
+    "outputs": {
+      "image": "图像",
+      "mask": "遮罩"
+    }
+  },
+  "QG_BEN3UnloadModels": {
+    "title": "QG BEN3 释放显存",
+    "description": "手动把缓存的所有 BEN3 模型移回 CPU、清空缓存并释放显存。放在工作流末尾按需回收。",
+    "inputs": {
+      "images": "图像"
+    },
+    "widgets": {},
+    "outputs": {}
   }
 }

@@ -24,6 +24,8 @@ from __future__ import annotations
 import numpy as np
 import torch
 
+from comfy_api.latest import io
+
 # 复用本包自造容器，保证与 QG_SimpleSegDetector / QG_MaskOrderFilter 同一类型。
 # 包上下文走相对导入，单文件加载（测试脚本）走顶层绝对导入。
 try:
@@ -193,53 +195,51 @@ def mask_to_segs(mask, combine=False, crop_factor=3.0, bbox_fill=False,
     return QGSegs(segs, width, height)
 
 
-class QGMaskToSeg:
+class QGMaskToSeg(io.ComfyNode):
     """遮罩 → 自造 QG_SEGS：每个连通区域一段，控件语义对齐参考节点。"""
 
     CATEGORY = "QG 工具"
-    FUNCTION = "convert"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "mask": ("MASK", {
-                    "tooltip": "输入遮罩，支持 [H,W] 单张或 [N,H,W] 批次；批次先逐像素取最大值合成一张再分段。",
-                }),
-                "combine": ("BOOLEAN", {
-                    "default": False, "label_on": "合并为一段", "label_off": "逐区域分段",
-                    "tooltip": "合并为一段：整张遮罩只出一个段。逐区域分段：每个独立连通区域各出一段。",
-                }),
-                "crop_factor": ("FLOAT", {
-                    "default": 3.0, "min": 1.0, "max": 100.0, "step": 0.1,
-                    "tooltip": "裁剪系数：记入段的元数据，表示裁剪框相对外接框的放大倍数；本节点不裁图。",
-                }),
-                "bbox_fill": ("BOOLEAN", {
-                    "default": False, "label_on": "填充", "label_off": "不填充",
-                    "tooltip": "填充 BBox：把每段外接矩形范围填成实心遮罩，适合做整块区域处理。",
-                }),
-                "drop_size": ("INT", {
-                    "default": 10, "min": 1, "max": _MAX_RESOLUTION, "step": 1,
-                    "tooltip": "最小尺寸：外接框宽或高不超过该像素数的段丢弃，过滤掉噪点小块。",
-                }),
-                "is_contour": ("BOOLEAN", {
-                    "default": True, "label_on": "填充轮廓", "label_off": "保留原遮罩",
-                    "tooltip": "填充轮廓：用连通域实心轮廓当段遮罩；关闭则与原遮罩相乘，保留原始灰度与镂空。",
-                }),
-            },
-        }
-
-    RETURN_TYPES = (SEGS_TYPE,)
-    RETURN_NAMES = ("segs",)
-    OUTPUT_TOOLTIPS = (
-        "自造 QG_SEGS 容器：每个连通区域一段，带框、标签、打分与遮罩；可接 QG 遮罩次序过滤等本包下游。",
-    )
     DESCRIPTION = (
         "Converts a ComfyUI MASK into the pack's own QG_SEGS: each connected "
         "region becomes one segment with bbox, label, score and mask. "
         "Independent of Impact-Pack; batch masks are combined by pixel maximum first."
     )
     SEARCH_ALIASES = ["遮罩到Seg", "MaskToSeg", "遮罩转分段", "Mask 到 Segs"]
+
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_MaskToSeg",
+            display_name="QG 遮罩到 Seg",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.Mask.Input("mask", tooltip=
+                    "输入遮罩，支持 [H,W] 单张或 [N,H,W] 批次；批次先逐像素取最大值合成一张再分段。"),
+                io.Boolean.Input("combine", default=False,
+                    label_on="合并为一段", label_off="逐区域分段", tooltip=
+                    "合并为一段：整张遮罩只出一个段。逐区域分段：每个独立连通区域各出一段。"),
+                io.Float.Input("crop_factor", default=3.0, min=1.0, max=100.0, step=0.1,
+                    tooltip="裁剪系数：记入段的元数据，表示裁剪框相对外接框的放大倍数；本节点不裁图。"),
+                io.Boolean.Input("bbox_fill", default=False,
+                    label_on="填充", label_off="不填充", tooltip=
+                    "填充 BBox：把每段外接矩形范围填成实心遮罩，适合做整块区域处理。"),
+                io.Int.Input("drop_size", default=10, min=1, max=_MAX_RESOLUTION, step=1,
+                    tooltip="最小尺寸：外接框宽或高不超过该像素数的段丢弃，过滤掉噪点小块。"),
+                io.Boolean.Input("is_contour", default=True,
+                    label_on="填充轮廓", label_off="保留原遮罩", tooltip=
+                    "填充轮廓：用连通域实心轮廓当段遮罩；关闭则与原遮罩相乘，保留原始灰度与镂空。"),
+            ],
+            outputs=[io.Custom(SEGS_TYPE).Output("segs", tooltip=
+                "自造 QG_SEGS 容器：每个连通区域一段，带框、标签、打分与遮罩；可接 QG 遮罩次序过滤等本包下游。")],
+        )
+
+    @classmethod
+    def execute(cls, mask, combine=False, crop_factor=3.0, bbox_fill=False,
+                drop_size=10, is_contour=True):
+        return io.NodeOutput(*cls().convert(mask, combine, crop_factor, bbox_fill,
+                                            drop_size, is_contour))
 
     def convert(self, mask, combine=False, crop_factor=3.0, bbox_fill=False,
                 drop_size=10, is_contour=True):

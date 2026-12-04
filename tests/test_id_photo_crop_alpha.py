@@ -30,6 +30,8 @@ import torch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import qg_v3_contract  # noqa: E402
 
 FAILED = 0
 TOTAL = 0
@@ -95,7 +97,7 @@ def main():
     print("\n[0] 空批次（0 帧）不崩")
     empty = torch.empty((0, 32, 32, 3), dtype=torch.float32)
     out = run(empty)
-    check("空批次返回 5 个输出", len(out) == 5, str(len(out)))
+    check("空批次返回 5 个输出", len(list(out)) == 5, str(len(list(out))))
     check("空批次图像是 0 帧", tuple(out[0].shape)[0] == 0,
           str(tuple(out[0].shape)))
     check("空批次遮罩是 0 帧", tuple(out[1].shape)[0] == 0,
@@ -133,7 +135,8 @@ def main():
           "%d / %d" % (as_rgba.shape[-1], as_rgba[0, 0, 3]))
 
     print("\n[2] alpha_mode 是 optional 下拉，默认 fill")
-    required, optional = cls.INPUT_TYPES()["required"], cls.INPUT_TYPES()["optional"]
+    _it = qg_v3_contract.inputs_v1(cls)
+    required, optional = _it["required"], _it["optional"]
     check("alpha_mode 不在 required（老工作流不报缺参）", "alpha_mode" not in required)
     check("alpha_mode 在 optional", "alpha_mode" in optional)
     spec = optional["alpha_mode"]
@@ -148,13 +151,15 @@ def main():
           sig.parameters["alpha_mode"].default == "fill")
 
     print("\n[3] 输出槽契约不变")
+    _types, _names, _ = qg_v3_contract.outputs_of(cls)
+    _tips = qg_v3_contract.as_v1(cls)["output_tooltips"]
     check("五槽仍是 IMAGE/MASK/BOOLEAN/INT/IMAGE",
-          cls.RETURN_TYPES == ("IMAGE", "MASK", "BOOLEAN", "INT", "IMAGE"),
-          str(cls.RETURN_TYPES))
+          _types == ("IMAGE", "MASK", "BOOLEAN", "INT", "IMAGE"),
+          str(_types))
     check("输出名不变",
-          cls.RETURN_NAMES == ("image", "mask", "filled", "dpi", "guide"),
-          str(cls.RETURN_NAMES))
-    check("image tooltip 提到 RGBA", "RGBA" in cls.OUTPUT_TOOLTIPS[0])
+          _names == ("image", "mask", "filled", "dpi", "guide"),
+          str(_names))
+    check("image tooltip 提到 RGBA", "RGBA" in _tips[0])
 
     print("\n[4] fill 模式（默认）：RGBA -> RGB，透明区填底色")
     out = run(rgba_tensor(0.0))
@@ -164,7 +169,7 @@ def main():
     corner = img[0, 0]
     check("透明补边区落成 fill_color 红",
           corner[0] > 0.9 and corner[1] < 0.1 and corner[2] < 0.1, str(corner))
-    check("返回五元组", len(out) == 5)
+    check("返回五元组", len(list(out)) == 5)
 
     plain = run(rgba_tensor(1.0))
     check("不透明 RGBA 在 fill 下也输出 RGB",

@@ -43,10 +43,13 @@
 #           QG_SAM_MODEL / QG_SEGS，只用 ultralytics + segment_anything，不依赖 Impact）
 #   · 后端：遮罩到 Seg 节点（qg_mask_to_seg.py，注册 key QG_MaskToSeg，
 #           把 MASK 连通域转成自造 QG_SEGS，参考 Impact MaskToSeg 规格独立实现）
+#
+# H3 分块高清修复（QG_H3TiledUpscale）已于 v2.25.0 拆出为独立插件 ComfyUI-QG-Tiled，
+# 本包不再注册该节点；装了本包的旧版本仍在用，升级后需改装 QG-Tiled。
 
 # 版本号单一真源是插件根目录的 VERSION 文件；每次改完节点用工作区的
 # 打包备份.py --bump patch|minor|major 递增，并同步打包到 D:\插件开发。
-__version__ = "2.24.2"
+__version__ = "2.26.0"
 
 import asyncio
 import time
@@ -393,6 +396,21 @@ except Exception:
 
     traceback.print_exc()
     print("[QG-Multipack] QG 遮罩到 Seg 导入失败（上面的 traceback 是原因），"
+          "其余节点不受影响。")
+
+# BEN3 抠图：qg_ben3_node.py + ben3_runtime.py（从用户自己的
+# ComfyUI-BEN3-V3 插件合并，V3 schema 已适配为本包 V1 风格）
+# 依赖 transformers>=4.56（DINOv3ViTModel），版本不够时只少这两个节点。
+try:
+    from . import qg_ben3_node as _ben3
+
+    NODE_CLASS_MAPPINGS.update(_ben3.NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(_ben3.NODE_DISPLAY_NAME_MAPPINGS)
+except Exception:
+    import traceback
+
+    traceback.print_exc()
+    print("[QG-Multipack] QG BEN3 抠图导入失败（上面的 traceback 是原因），"
           "其余节点不受影响。")
 
 WEB_DIRECTORY = "./web"

@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import hashlib
 
+from comfy_api.latest import io  # V3 节点形态；V1 兼容视图由基类提供
+
 from . import prompt_rules as _rules
 from .translate_core import (
     IF_FAIL, LANGUAGES, default_service_choice, push_notice, service_choices,
@@ -20,7 +22,7 @@ from .translate_core import (
 )
 
 
-class QGTranslate:
+class QGTranslate(io.ComfyNode):
     """Translate text through an OpenAI-compatible chat API."""
 
     CATEGORY = "QG 工具"
@@ -31,103 +33,41 @@ class QGTranslate:
     ]
 
     @classmethod
-    def INPUT_TYPES(cls):
+    def define_schema(cls):
         # 选项来自「内置预设 + 设置面板里配的服务商」；面板改完由前端刷新
         # 节点下拉，这里只管给出当前这一份。一个服务商配了多个模型时，默认
         # 模型用服务商名本身表示，其余模型显示成「服务商/模型」。
-        choices = service_choices()
-        return {
-            "required": {
-                "text": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "multiline": True,
-                        "tooltip": (
-                            "要翻译的文字。直接在这里输入，或把上游文本接到这个口上（右键字段可转换为输入口）。"
-                        ),
-                    },
-                ),
-                "provider": (
-                    choices,
-                    {
-                        # 不能用 default_provider()：它可能返回 "custom"，
-                        # 而 choices 是 service_choices()（不含 custom），
-                        # 那样新拖出的节点就带一个不在列表里的值。
-                        "default": default_service_choice(),
-                        "tooltip": (
-                            "调用哪一条服务商。列表 = 内置厂商 + 你在 设置 → QG 工具 里添加的条目；只写服务商名就用它的默认模型，写成「服务商/模型」可以指名某个模型。地址、模型、Key 都跟着设置面板那条配置走。"
-                        ),
-                    },
-                ),
-                "to_lang": (
-                    list(LANGUAGES),
-                    {
-                        "default": "english",
-                        "tooltip": (
-                            "翻译成什么语言。默认英文——SAM 3 这类检测模型只认英文。"
-                        ),
-                    },
-                ),
-            },
-            "optional": {
-                "from_lang": (
-                    list(LANGUAGES),
-                    {
-                        "default": "auto",
-                        "tooltip": (
-                            "原文是什么语言。auto 让模型自己判断；原文很短且有歧义时建议指定。"
-                        ),
-                    },
-                ),
-                "api_url": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "tooltip": (
-                            "服务商接口地址，已移到系统设置，一般不用填。"
-                            "老工作流里如果还留着值，会优先生效。"
-                        ),
-                    },
-                ),
-                "model": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "tooltip": (
-                            "翻译用哪个模型，已移到系统设置，一般不用填。"
-                            "老工作流里如果还留着值，会优先生效。"
-                        ),
-                    },
-                ),
-                "api_key": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "tooltip": (
-                            "已移到系统设置，一般不用填。Key 存在 ComfyUI/user/ComfyUI-QG-Multipack/config.json，插件目录和工作流都不含密钥。这里填的只在本次会话有效，不会写进工作流。"
-                        ),
-                    },
-                ),
-                "if_fail": (
-                    list(IF_FAIL),
-                    {
-                        "default": IF_FAIL[0],
-                        "tooltip": (
-                            "API 连不上或拒绝时怎么办。输出原文：继续运行，文字原样传下去。终止运行：工作流在此停止并给出服务商的报错信息。"
-                        ),
-                    },
-                ),
-            },
-        }
-
-    RETURN_TYPES = ("STRING",)
-    RETURN_NAMES = ("text",)
-    OUTPUT_TOOLTIPS = ("译好的文本。",)
-    FUNCTION = "execute"
+        return io.Schema(
+            node_id="QG_Translate",
+            category=cls.CATEGORY,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.String.Input("text", default="", multiline=True, tooltip=(
+                    "要翻译的文字。直接在这里输入，或把上游文本接到这个口上（右键字段可转换为输入口）。")),
+                io.Combo.Input(
+                    "provider", options=service_choices(),
+                    # 不能用 default_provider()：它可能返回 "custom"，
+                    # 而选项里不含 custom，那样新节点就带一个不在列表里的值。
+                    default=default_service_choice(), tooltip=(
+                    "调用哪一条服务商。列表 = 内置厂商 + 你在 设置 → QG 工具 里添加的条目；只写服务商名就用它的默认模型，写成「服务商/模型」可以指名某个模型。地址、模型、Key 都跟着设置面板那条配置走。")),
+                io.Combo.Input("to_lang", options=list(LANGUAGES), default="english", tooltip=(
+                    "翻译成什么语言。默认英文——SAM 3 这类检测模型只认英文。")),
+                io.Combo.Input("from_lang", options=list(LANGUAGES), default="auto", optional=True, tooltip=(
+                    "原文是什么语言。auto 让模型自己判断；原文很短且有歧义时建议指定。")),
+                io.String.Input("legacy_addr", default="", optional=True, tooltip=(
+                    "兼容旧工作流的占位字段，现已废弃，请勿填写。配置在 设置 → QG 工具 → API 服务商。")),
+                io.String.Input("legacy_model", default="", optional=True, tooltip=(
+                    "兼容旧工作流的占位字段，现已废弃，请勿填写。配置在 设置 → QG 工具 → API 服务商。")),
+                io.String.Input("legacy_value", default="", optional=True, tooltip=(
+                    "兼容旧工作流的占位字段，现已废弃，请勿填写。写入的内容会被忽略，不会进工作流。")),
+                io.Combo.Input("if_fail", options=list(IF_FAIL), default=IF_FAIL[0], optional=True, tooltip=(
+                    "API 连不上或拒绝时怎么办。输出原文：继续运行，文字原样传下去。终止运行：工作流在此停止并给出服务商的报错信息。")),
+            ],
+            outputs=[io.String.Output("text", tooltip="译好的文本。")],
+        )
 
     @classmethod
-    def VALIDATE_INPUTS(cls, provider=""):
+    def validate_inputs(cls, provider=""):
         """只接管 provider 这一项的校验，其余输入照常走默认规则。
 
         老工作流里可能存着 "custom" —— 那是早期下拉里的「空地址占位」，
@@ -145,8 +85,9 @@ class QGTranslate:
         return True
 
     @classmethod
-    def IS_CHANGED(cls, text="", provider="", to_lang="", from_lang="auto",
-                   api_url="", model="", api_key="", if_fail="", **_kwargs):
+    def fingerprint_inputs(cls, text="", provider="", to_lang="", from_lang="auto",
+                           legacy_addr="", legacy_model="", legacy_value="",
+                           if_fail="", **_kwargs):
         """输入或规则正文变了才重跑。
 
         这个节点原先没有 ``IS_CHANGED``，ComfyUI 按输入值自行判断，行为本来
@@ -155,26 +96,35 @@ class QGTranslate:
         的缓存键会跟着变，可节点在缓存判断这一步就被认定「没变」、根本不会
         执行，那层缓存键等于摆设。规则库的指纹只看文件 mtime，不读盘。
 
-        ``api_key`` 只记「有没有填」，不把内容算进哈希。
+        三个 ``legacy_*`` 占位字段一律不计入哈希：它们的值已经不再生效。
         """
         digest = hashlib.md5
         blob = "\x1f".join([
             digest(str(text or "").encode("utf-8")).hexdigest(),
             str(provider), str(to_lang), str(from_lang),
-            str(api_url), str(model),
-            "1" if str(api_key or "").strip() else "0",
             str(if_fail),
             _rules.fingerprint(),
         ])
         return digest(blob.encode("utf-8")).hexdigest()
 
-    def execute(self, text, provider, to_lang, from_lang="auto", api_url="",
-                model="", api_key="", if_fail=IF_FAIL[0]):
+    @classmethod
+    def execute(cls, text, provider, to_lang, from_lang="auto",
+                legacy_addr="", legacy_model="", legacy_value="",
+                if_fail=IF_FAIL[0]):
+        return io.NodeOutput(*cls()._execute_impl(
+            text, provider, to_lang, from_lang,
+            legacy_addr, legacy_model, legacy_value, if_fail))
+
+    def _execute_impl(self, text, provider, to_lang, from_lang="auto",
+                      legacy_addr="", legacy_model="", legacy_value="",
+                      if_fail=IF_FAIL[0]):
+        # 三个 legacy_* 只为老工作流的 widget 位置占位，值一律忽略。
         strict = str(if_fail) == "stop the run"
         try:
             answer = translate(
-                text, provider, api_url, model, api_key, from_lang, to_lang,
-                _rules.translate_rule_text(),
+                text, provider,
+                from_lang=from_lang, to_lang=to_lang,
+                rule_text=_rules.translate_rule_text(),
             )
         except Exception as error:  # noqa: BLE001 - the switch below decides
             if strict:

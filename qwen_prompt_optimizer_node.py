@@ -25,6 +25,7 @@ from pathlib import Path
 
 import folder_paths
 from aiohttp import web
+from comfy_api.latest import io  # V3 节点形态；V1 兼容视图由基类提供
 from server import PromptServer
 
 from .qwen_prompt_optimizer_runtime import (
@@ -229,47 +230,65 @@ def _resolve(display: str, mmproj: bool) -> str:
     return path
 
 
-class QG_QwenPromptOptimizer:
+class QG_QwenPromptOptimizer(io.ComfyNode):
+    CATEGORY = "QG 工具"
+
     @classmethod
-    def INPUT_TYPES(cls):
+    def define_schema(cls):
         t2i, mmproj = _all_choices()
         if not t2i:
             t2i = ["未找到 GGUF 模型"]
         if not mmproj:
             mmproj = ["未找到 mmproj GGUF 模型"]
-        return {
-            "required": {
-                "用户提示词": ("STRING", {"default": "", "multiline": True, "dynamicPrompts": False}),
-                "文生图模型": (t2i, {"default": _preferred(t2i, "PE-T2I")}),
-                "图生图模型": (t2i, {"default": _preferred(t2i, "PE-I2I")}),
-                "视觉模型": (mmproj, {"default": _preferred(mmproj, "PE-I2I")}),
-                "输出语言": (["自动", "中文", "English"], {"default": "自动"}),
-                "透明背景": ("BOOLEAN", {"default": False}),
-                "种子值": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFF}),
-                "种子模式": (["固定", "随机"], {"default": "固定"}),
-                "卸载模型": (["自动", "保持加载", "运行后自动卸载", "运行前后自动卸载"], {"default": "自动"}),
-            },
-            "optional": {
-                **{f"图像_{index:02d}": ("IMAGE",) for index in range(1, 11)},
+        return io.Schema(
+            node_id="QG_QwenPromptOptimizer",
+            category=cls.CATEGORY,
+            inputs=[
+                io.String.Input("用户提示词", default="", multiline=True,
+                                dynamic_prompts=False),
+                io.Combo.Input("文生图模型", options=t2i,
+                               default=_preferred(t2i, "PE-T2I")),
+                io.Combo.Input("图生图模型", options=t2i,
+                               default=_preferred(t2i, "PE-I2I")),
+                io.Combo.Input("视觉模型", options=mmproj,
+                               default=_preferred(mmproj, "PE-I2I")),
+                io.Combo.Input("输出语言", options=["自动", "中文", "English"], default="自动"),
+                io.Boolean.Input("透明背景", default=False),
+                io.Int.Input("种子值", default=0, min=0, max=0xFFFFFFFF),
+                io.Combo.Input("种子模式", options=["固定", "随机"], default="固定"),
+                io.Combo.Input(
+                    "卸载模型",
+                    options=["自动", "保持加载", "运行后自动卸载", "运行前后自动卸载"],
+                    default="自动"),
+                *[io.Image.Input(f"图像_{index:02d}", optional=True)
+                  for index in range(1, 11)],
                 # 与上游对齐：可接一段自定义系统提示词（skill），不接则用内置系统提示词。
                 # 强制输入（forceInput）让它在画布上是输入槽而不是文本框。
-                "自定义skill": ("STRING", {
-                    "forceInput": True,
-                    "tooltip": "接一段自定义要求作为系统提示词；不接或留空就用内置提示词。"
-                               "输出格式由节点自动处理，输出语言和透明背景仍由下面的控件决定。",
-                }),
-            },
-            "hidden": {"unique_id": "UNIQUE_ID"},
-        }
-
-    RETURN_TYPES = ("STRING", "STRING", "BOOLEAN")
-    RETURN_NAMES = ("prompt", "json", "是否反推")
-    FUNCTION = "optimize"
-    CATEGORY = "QG 工具"
+                io.String.Input(
+                    "自定义skill", force_input=True, optional=True, tooltip=(
+                        "接一段自定义要求作为系统提示词；不接或留空就用内置提示词。"
+                        "输出格式由节点自动处理，输出语言和透明背景仍由下面的控件决定。")),
+            ],
+            outputs=[
+                io.String.Output("prompt"),
+                io.String.Output("json"),
+                io.Boolean.Output("是否反推"),
+            ],
+            hidden=[io.Hidden.unique_id],
+        )
 
     @classmethod
-    def IS_CHANGED(cls, 种子值=0, **kwargs):
+    def fingerprint_inputs(cls, 种子值=0, **kwargs):
         return max(0, min(0xFFFFFFFF, int(种子值)))
+
+    @classmethod
+    def execute(cls, **kwargs):
+        # V1 形态的 optimize() 返回 {"ui": {"seed": [...]}, "result": (...)}；
+        # NodeOutput.from_dict 正是这条老契约的官方承接入口。
+        hidden = getattr(cls, "hidden", None)
+        unique_id = getattr(hidden, "unique_id", None)
+        return io.NodeOutput.from_dict(
+            cls().optimize(unique_id=unique_id, **kwargs))
 
     def optimize(
         self,

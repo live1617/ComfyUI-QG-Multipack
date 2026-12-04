@@ -37,6 +37,8 @@ import math
 import os
 from threading import Lock
 
+from comfy_api.latest import io
+
 _LANDMARK_FILE = "shape_predictor_5_face_landmarks.dat"
 _QUARTERS = (0, 90, 180, 270)
 
@@ -190,7 +192,7 @@ def _fit_to(first, img):
                               cv2.BORDER_REPLICATE)
 
 
-class QGFaceRectify:
+class QGFaceRectify(io.ComfyNode):
     """Straighten sideways / tilted faces; best-effort, pass-through on miss."""
 
     CATEGORY = "QG 工具"
@@ -207,22 +209,28 @@ class QGFaceRectify:
     OUTPUT_NODE = False
 
     @classmethod
-    def INPUT_TYPES(cls):  # noqa: N802 - ComfyUI convention
-        return {
-            "required": {
-                "image": ("IMAGE", {"tooltip":
-                    "要矫正的图像。批次里每帧独立判断朝向（正面 / 横躺 / 倒置）。"}),
-                "enable_fix": ("BOOLEAN", {"default": True,
-                    "tooltip": "关掉则原图直通，用来对比矫正前后的效果。"}),
-                "edge_trim": ("INT", {"default": 2, "min": 1, "max": 5, "step": 1,
-                    "tooltip": "旋转后额外裁掉的边缘像素（1~5）。转正会带进黑边，"
-                               "值越大裁得越多，构图也越靠近中心。"}),
-            }
-        }
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_FaceRectify",
+            display_name="QG 人脸自动矫正",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.Image.Input("image", tooltip=
+                    "要矫正的图像。批次里每帧独立判断朝向（正面 / 横躺 / 倒置）。"),
+                io.Boolean.Input("enable_fix", default=True, tooltip=
+                    "关掉则原图直通，用来对比矫正前后的效果。"),
+                io.Int.Input("edge_trim", default=2, min=1, max=5, step=1, tooltip=
+                    "旋转后额外裁掉的边缘像素（1~5）。转正会带进黑边，"
+                    "值越大裁得越多，构图也越靠近中心。"),
+            ],
+            outputs=[io.Image.Output("image")],
+        )
 
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("image",)
-    FUNCTION = "rectify"
+    @classmethod
+    def execute(cls, image, enable_fix, edge_trim):
+        return io.NodeOutput(*cls().rectify(image, enable_fix, edge_trim))
 
     def rectify(self, image, enable_fix, edge_trim):
         import cv2  # noqa: PLC0415

@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+from comfy_api.latest import io
+
 from ._id_photo_helpers import PRESET_ORDER, output_pixels
 from ._matte_pipeline import BG_MODES, BG_NAMED, resolve_color
 from .id_photo_crop_node import parse_color
@@ -24,7 +26,7 @@ BG_COLORS = ["white", "blue", "darkblue", "red", "lightblue", "gray", "custom"]
 BG_COLORS_2 = [c for c in BG_COLORS if c != "custom"]
 
 
-class QGIDPhotoParams:
+class QGIDPhotoParams(io.ComfyNode):
 
     CATEGORY = "QG 工具"
     DESCRIPTION = (
@@ -36,59 +38,61 @@ class QGIDPhotoParams:
                       "背景颜色", "底色"]
 
     @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "preset": (PRESET_ORDER, {
-                    "default": "1inch",
-                    "tooltip": "成品尺寸。按像素给的预设（358x441 这类）自带 DPI，"
-                               "会覆盖下面的 dpi。",
-                }),
-                "bg_color": (BG_COLORS, {
-                    "default": "blue",
-                    "tooltip": "背景主色。想要别的颜色选 custom，在旁边填 #RRGGBB。",
-                }),
-                "bg_custom": ("STRING", {
-                    "default": "",
-                    "tooltip": "只有背景颜色选 custom 时才用。填 #438edb 这种色值，"
-                               "留空则退回蓝色。",
-                }),
-                "bg_color_2": (BG_COLORS_2, {
-                    "default": "darkblue",
-                    "tooltip": "渐变背景的第二色，纯色渲染时忽略。",
-                }),
-                "render": (BG_MODES, {
-                    "default": "pure",
-                    "tooltip": "pure 纯色 / vertical 上下渐变（主色在上）/ radial 中心渐变"
-                               "（中心主色，四角第二色）。",
-                }),
-                "dpi": ("INT", {
-                    "default": 300, "min": 72, "max": 2000, "step": 1,
-                    "tooltip": "打印分辨率。300 是冲印标准，600 给的是双倍像素。",
-                }),
-                "custom_width": ("FLOAT", {
-                    "default": 3.5, "min": 0.0, "max": 4096.0, "step": 0.01,
-                    "tooltip": "只有大小选 custom 时才用，单位厘米 —— 要按像素出图就挑"
-                               "对应像素的预设，别在这里填像素数。",
-                }),
-                "custom_height": ("FLOAT", {
-                    "default": 4.9, "min": 0.0, "max": 4096.0, "step": 0.01,
-                    "tooltip": "只有大小选 custom 时才用，单位厘米。",
-                }),
-            },
-        }
+    def define_schema(cls):
+        # 末尾追加 color_text：不影响既有 0-3 号槽，老工作流的连线不会错位。
+        # V1 时代这里写的是 RETURN_TOOLTIPS（ComfyUI 只认 OUTPUT_TOOLTIPS），
+        # 真机一直没有输出提示；ISSUES #226 收尾时改用 V3 的 Output(tooltip=) 补回。
+        return io.Schema(
+            node_id="QG_IDPhotoParams",
+            display_name="QG 证件照参数",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            inputs=[
+                io.Combo.Input("preset", options=PRESET_ORDER, default="1inch",
+                    tooltip="成品尺寸。按像素给的预设（358x441 这类）自带 DPI，"
+                            "会覆盖下面的 dpi。"),
+                io.Combo.Input("bg_color", options=BG_COLORS, default="blue",
+                    tooltip="背景主色。想要别的颜色选 custom，在旁边填 #RRGGBB。"),
+                io.String.Input("bg_custom", default="",
+                    tooltip="只有背景颜色选 custom 时才用。填 #438edb 这种色值，"
+                            "留空则退回蓝色。"),
+                io.Combo.Input("bg_color_2", options=BG_COLORS_2, default="darkblue",
+                    tooltip="渐变背景的第二色，纯色渲染时忽略。"),
+                io.Combo.Input("render", options=BG_MODES, default="pure",
+                    tooltip="pure 纯色 / vertical 上下渐变（主色在上）/ radial 中心渐变"
+                            "（中心主色，四角第二色）。"),
+                io.Int.Input("dpi", default=300, min=72, max=2000, step=1,
+                    tooltip="打印分辨率。300 是冲印标准，600 给的是双倍像素。"),
+                io.Float.Input("custom_width", default=3.5, min=0.0, max=4096.0,
+                    step=0.01,
+                    tooltip="只有大小选 custom 时才用，单位厘米 —— 要按像素出图就挑"
+                            "对应像素的预设，别在这里填像素数。"),
+                io.Float.Input("custom_height", default=4.9, min=0.0, max=4096.0,
+                    step=0.01,
+                    tooltip="只有大小选 custom 时才用，单位厘米。"),
+            ],
+            outputs=[
+                io.Custom(PARAM_TYPE).Output(
+                    "params", tooltip="连给抠图换背景节点的 params 输入。"),
+                io.Int.Output(
+                    "width",
+                    tooltip="算好的成品像素宽 —— custom 尺寸也按 dpi 换算过了。"),
+                io.Int.Output("height", tooltip="算好的成品像素高。"),
+                io.Int.Output(
+                    "dpi", tooltip="实际用到的 dpi，像素预设会覆盖控件里的值。"),
+                io.String.Output(
+                    "color_text",
+                    tooltip="主背景色的 #RRGGBB 文本（渐变时取第一色），"
+                            "可直接连给取色/颜色节点。"),
+            ],
+        )
 
-    # 末尾追加 color_text：不影响既有 0-3 号槽，老工作流的连线不会错位。
-    RETURN_TYPES = (PARAM_TYPE, "INT", "INT", "INT", "STRING")
-    RETURN_NAMES = ("params", "width", "height", "dpi", "color_text")
-    RETURN_TOOLTIPS = (
-        "连给抠图换背景节点的 params 输入。",
-        "算好的成品像素宽 —— custom 尺寸也按 dpi 换算过了。",
-        "算好的成品像素高。",
-        "实际用到的 dpi，像素预设会覆盖控件里的值。",
-        "主背景色的 #RRGGBB 文本（渐变时取第一色），可直接连给取色/颜色节点。",
-    )
-    FUNCTION = "build"
+    @classmethod
+    def execute(cls, preset, bg_color, bg_custom, bg_color_2, render, dpi,
+                custom_width, custom_height):
+        return io.NodeOutput(*cls().build(
+            preset, bg_color, bg_custom, bg_color_2, render, dpi,
+            custom_width, custom_height))
 
     def build(self, preset, bg_color, bg_custom, bg_color_2, render, dpi,
               custom_width, custom_height):

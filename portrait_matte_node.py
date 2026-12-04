@@ -23,6 +23,8 @@ import numpy as np
 import torch
 from PIL import Image
 
+from comfy_api.latest import io
+
 from . import _matte_models as M
 from ._face_helpers import backend_status, detect
 from ._id_photo_helpers import output_pixels
@@ -73,7 +75,7 @@ def _fit_center(pil, alpha, out_w, out_h, bg):
     return canvas, mask
 
 
-class QGPortraitMatte:
+class QGPortraitMatte(io.ComfyNode):
 
     CATEGORY = "QG 工具"
     DESCRIPTION = (
@@ -87,87 +89,83 @@ class QGPortraitMatte:
                       "换背景", "证件照", "id photo", "portrait matte", "bg"]
 
     @classmethod
-    def VALIDATE_INPUTS(cls, preset=None, unit=None, bg_mode=None,
+    def validate_inputs(cls, preset=None, unit=None, bg_mode=None,
                         matting_model=None):
         return True
 
     @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "image": ("IMAGE",),
-                "matting_model": (M.available_choices(), {
-                    "default": DEFAULT_MODEL,
-                    "tooltip": "抠图模型。modnet 系快（512 输入），rmbg / birefnet 慢但"
-                               "边缘更准。把 .onnx 放进 ComfyUI/models/background_removal "
-                               "就会出现在这个列表里。",
-                }),
-                "face_alignment": ("BOOLEAN", {
-                    "default": True,
-                    "tooltip": "把画面转到双眼水平，超过 2 度才动。关掉则保持原始倾斜。",
-                }),
-                "change_bg_only": ("BOOLEAN", {
-                    "default": False,
-                    "tooltip": "只换背景，不裁剪不缩放。适合先看看抠图干不干净。",
-                }),
-                "crop_only": ("BOOLEAN", {
-                    "default": False,
-                    "tooltip": "只裁剪，不抠图。此时蒙版全 1，背景保持原样。",
-                }),
-                "head_height": ("FLOAT", {
-                    "default": 0.667, "min": 0.40, "max": 0.95, "step": 0.005,
-                    "tooltip": "头部（头发顶到下巴）占画面的高度比例。国标要求大约 2/3，"
-                               "护照是 58%~69%。这个口径与纸型无关 —— 方版和竖版算出来"
-                               "是同一个头高比；原来那个面积比会随宽高比漂。",
-                }),
-                "top_distance": ("FLOAT", {
-                    "default": 0.06, "min": 0.0, "max": 0.5, "step": 0.01,
-                    "tooltip": "头顶（头发顶，不是人脸框顶）到画面上沿的距离，占裁剪框高度的"
-                               "比例。0.06 与参考实现的实测构图一致；想要更多留白就往大调，"
-                               "0.12 是国标上限那一档。",
-                }),
-                "whitening_strength": ("INT", {
-                    "default": 2, "min": 0, "max": 15, "step": 1,
-                    "tooltip": "美白强度。0 关，10 是满强度，15 等于再叠一次。",
-                }),
-                "brightness_strength": ("INT", {
-                    "default": 0, "min": -50, "max": 50, "step": 1,
-                    "tooltip": "亮度，直接加在像素值上。",
-                }),
-                "contrast_strength": ("INT", {
-                    "default": 0, "min": -50, "max": 50, "step": 1,
-                    "tooltip": "对比度，百分比增益。",
-                }),
-                "saturation_strength": ("INT", {
-                    "default": 0, "min": -50, "max": 50, "step": 1,
-                    "tooltip": "饱和度，百分比。",
-                }),
-                "sharpen_strength": ("INT", {
-                    "default": 0, "min": 0, "max": 5, "step": 1,
-                    "tooltip": "锐化强度。证件照建议 1~2，5 已经很硬。",
-                }),
-            },
-            "optional": {
-                "params": (PARAM_TYPE, {
-                    "tooltip": "接「证件照参数」节点的输出 —— 尺寸、底色、渲染、dpi 都在"
-                               "那一头。不接就用一寸、蓝底、300 dpi。",
-                }),
-            },
-        }
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_PortraitMatte",
+            display_name="QG 人像抠图换背景",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.Image.Input("image"),
+                io.Combo.Input(
+                    "matting_model", options=M.available_choices(),
+                    default=DEFAULT_MODEL, tooltip=
+                    "抠图模型。modnet 系快（512 输入），rmbg / birefnet 慢但"
+                    "边缘更准。把 .onnx 放进 ComfyUI/models/background_removal "
+                    "就会出现在这个列表里。"),
+                io.Boolean.Input("face_alignment", default=True, tooltip=
+                    "把画面转到双眼水平，超过 2 度才动。关掉则保持原始倾斜。"),
+                io.Boolean.Input("change_bg_only", default=False, tooltip=
+                    "只换背景，不裁剪不缩放。适合先看看抠图干不干净。"),
+                io.Boolean.Input("crop_only", default=False, tooltip=
+                    "只裁剪，不抠图。此时蒙版全 1，背景保持原样。"),
+                io.Float.Input("head_height", default=0.667, min=0.40, max=0.95,
+                    step=0.005, tooltip=
+                    "头部（头发顶到下巴）占画面的高度比例。国标要求大约 2/3，"
+                    "护照是 58%~69%。这个口径与纸型无关 —— 方版和竖版算出来"
+                    "是同一个头高比；原来那个面积比会随宽高比漂。"),
+                io.Float.Input("top_distance", default=0.06, min=0.0, max=0.5,
+                    step=0.01, tooltip=
+                    "头顶（头发顶，不是人脸框顶）到画面上沿的距离，占裁剪框高度的"
+                    "比例。0.06 与参考实现的实测构图一致；想要更多留白就往大调，"
+                    "0.12 是国标上限那一档。"),
+                io.Int.Input("whitening_strength", default=2, min=0, max=15, step=1,
+                    tooltip="美白强度。0 关，10 是满强度，15 等于再叠一次。"),
+                io.Int.Input("brightness_strength", default=0, min=-50, max=50,
+                    step=1, tooltip="亮度，直接加在像素值上。"),
+                io.Int.Input("contrast_strength", default=0, min=-50, max=50,
+                    step=1, tooltip="对比度，百分比增益。"),
+                io.Int.Input("saturation_strength", default=0, min=-50, max=50,
+                    step=1, tooltip="饱和度，百分比。"),
+                io.Int.Input("sharpen_strength", default=0, min=0, max=5, step=1,
+                    tooltip="锐化强度。证件照建议 1~2，5 已经很硬。"),
+                io.Custom(PARAM_TYPE).Input("params", optional=True, tooltip=
+                    "接「证件照参数」节点的输出 —— 尺寸、底色、渲染、dpi 都在"
+                    "那一头。不接就用一寸、蓝底、300 dpi。"),
+            ],
+            # V1 时代写的是 RETURN_TOOLTIPS（ComfyUI 只认 OUTPUT_TOOLTIPS，
+            # 所以真机一直没有提示）；ISSUES #226 收尾时改用 V3 的 Output(tooltip=)。
+            outputs=[
+                io.Image.Output("image", tooltip="成品图：目标尺寸，背景已换。"),
+                io.Mask.Output(
+                    "mask", tooltip="成品尺寸的蒙版：1 是人像，0 是背景。"),
+                io.Image.Output(
+                    "hd",
+                    tooltip="同样构图的高清版，长边不小于 600 像素 —— "
+                            "拿去排版或再放大用这张。"),
+            ],
+        )
 
-    RETURN_TYPES = ("IMAGE", "MASK", "IMAGE")
-    RETURN_NAMES = ("image", "mask", "hd")
-    RETURN_TOOLTIPS = (
-        "成品图：目标尺寸，背景已换。",
-        "成品尺寸的蒙版：1 是人像，0 是背景。",
-        "同样构图的高清版，长边不小于 600 像素 —— 拿去排版或再放大用这张。",
-    )
-    FUNCTION = "execute"
+    @classmethod
+    def execute(cls, image, matting_model, face_alignment, change_bg_only,
+                crop_only, head_height, top_distance, whitening_strength,
+                brightness_strength, contrast_strength, saturation_strength,
+                sharpen_strength, params=None):
+        return io.NodeOutput(*cls()._execute_impl(
+            image, matting_model, face_alignment, change_bg_only, crop_only,
+            head_height, top_distance, whitening_strength, brightness_strength,
+            contrast_strength, saturation_strength, sharpen_strength, params))
 
-    def execute(self, image, matting_model, face_alignment, change_bg_only,
-                crop_only, head_height, top_distance,
-                whitening_strength, brightness_strength, contrast_strength,
-                saturation_strength, sharpen_strength, params=None):
+    def _execute_impl(self, image, matting_model, face_alignment, change_bg_only,
+                      crop_only, head_height, top_distance,
+                      whitening_strength, brightness_strength, contrast_strength,
+                      saturation_strength, sharpen_strength, params=None):
 
         if change_bg_only and crop_only:
             raise ValueError(

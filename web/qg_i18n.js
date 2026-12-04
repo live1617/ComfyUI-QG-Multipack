@@ -132,6 +132,22 @@ const LABELS = {
       Color: "纯色背景",
     },
   },
+  QG_BEN3RemoveBackground: {
+    // 权重文件名按惯例保留英文代号
+    precision: {
+      auto: "自动（推荐）",
+      fp16: "半精度 fp16",
+      bf16: "bf16（不支持时回退 fp16）",
+      fp32: "全精度 fp32",
+    },
+    background: {
+      transparent: "透明背景（RGBA）",
+      black: "黑底",
+      white: "白底",
+      green: "绿幕",
+      custom: "自定义颜色",
+    },
+  },
   QG_IDPhotoCrop: {
     alpha_mode: {
       fill: "填平透明",
@@ -166,10 +182,24 @@ const TOOLTIPS = {
     "provider": "调用哪一条服务商。列表 = 内置厂商 + 你在 设置 → QG 工具 里添加的条目；只写服务商名就用它的默认模型，写成「服务商/模型」可以指名某个模型。地址、模型、Key 都跟着设置面板那条配置走。",
     "to_lang": "翻译成什么语言。默认英文——SAM 3 这类检测模型只认英文。",
     "from_lang": "原文是什么语言。auto 让模型自己判断；原文很短且有歧义时建议指定。",
-    "api_url": "已移到系统设置，一般不用填。老工作流里如果还留着值，会优先生效。",
-    "model": "已移到系统设置，一般不用填。老工作流里如果还留着值，会优先生效。",
-    "api_key": "已移到系统设置，一般不用填。Key 存在 ComfyUI/user/ComfyUI-QG-Multipack/config.json，插件目录和工作流都不含密钥。这里填的只在本次会话有效，不会写进工作流。",
+    "legacy_addr": "兼容旧工作流的占位字段，现已废弃，请勿填写。配置在 设置 → QG 工具 → API 服务商。",
+    "legacy_model": "兼容旧工作流的占位字段，现已废弃，请勿填写。配置在 设置 → QG 工具 → API 服务商。",
+    "legacy_value": "兼容旧工作流的占位字段，现已废弃，写入内容会被忽略。",
     "if_fail": "API 连不上或拒绝时怎么办。输出原文：继续运行，文字原样传下去。终止运行：工作流在此停止并给出服务商的报错信息。",
+  },
+  "QG_BEN3RemoveBackground": {
+    "images": "要抠图的图像，支持单张或批量 [B,H,W,3|4]；视频帧可作为批次输入。",
+    "model_name": "权重文件：本地 models/background_removal 与 extra_model_paths.yaml 挂载目录里的 ben3 权重都会列出；auto: 预设首次运行时自动下载。",
+    "precision": "auto 在 CUDA 上用 fp16；CPU 始终 fp32；bf16 不支持时回退 fp16。",
+    "image_size": "模型推理分辨率（正方形，16 的倍数）。切换分辨率不重载权重。",
+    "batch_size": "每次前向处理的帧数；显存不足时调小。",
+    "background": "transparent 输出带 alpha 的 RGBA；其余输出合成到纯色背景的 RGB。",
+    "custom_color_hex": "background=custom 时生效，如 #00FF00。",
+    "invert_mask": "反转 MASK 与 alpha：主体变透明、背景留下。",
+    "keep_model_loaded": "关掉后执行完把模型移回 CPU 并清显存；连续跑多张时开着更快。",
+  },
+  "QG_BEN3UnloadModels": {
+    "images": "可选：接上游图像保证本节点在去背景之后执行；不影响输出。",
   },
 };
 

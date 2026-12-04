@@ -57,17 +57,17 @@
           "russian": "俄文"
         }
       },
-      "api_url": {
-        "name": "接口地址",
-        "tooltip": "服务商接口地址，已移到系统设置，一般不用填。老工作流里如果还留着值，会优先生效。"
+      "legacy_addr": {
+        "name": "旧接口地址（废弃）",
+        "tooltip": "兼容旧工作流的占位字段，现已废弃，请勿填写。配置在 设置 → QG 工具 → API 服务商。"
       },
-      "model": {
-        "name": "模型",
-        "tooltip": "翻译用哪个模型，已移到系统设置，一般不用填。老工作流里如果还留着值，会优先生效。"
+      "legacy_model": {
+        "name": "旧模型（废弃）",
+        "tooltip": "兼容旧工作流的占位字段，现已废弃，请勿填写。配置在 设置 → QG 工具 → API 服务商。"
       },
-      "api_key": {
-        "name": "API 密钥",
-        "tooltip": "已移到系统设置，一般不用填。Key 存在 ComfyUI/user/ComfyUI-QG-Multipack/config.json，插件目录和工作流都不含密钥。这里填的只在本次会话有效，不会写进工作流。"
+      "legacy_value": {
+        "name": "旧凭据（废弃）",
+        "tooltip": "兼容旧工作流的占位字段，现已废弃，写入内容会被忽略。"
       },
       "if_fail": {
         "name": "翻译失败时",
@@ -1803,5 +1803,81 @@
         "name": "译文"
       }
     }
+  },
+  "QG_BEN3RemoveBackground": {
+    "display_name": "QG BEN3 抠图",
+    "description": "BEN3（DINOv3 ViT-B/16 编码器 + DPT 分割头）一体化抠图：内置权重加载与缓存，把图片或视频帧序列按设定分辨率分块推理，一次输出三个候选遮罩并由打分头自动选最优，缩回原尺寸后输出 RGBA 前景和 alpha 遮罩。支持自动下载权重、外部挂载目录识别、fp16/bf16/fp32 精度选择、纯色背景合成与反向遮罩。模型按（权重路径, 精度, 文件修改时间）缓存复用，最多同时驻留 2 个实例，可用环境变量 BEN3_MAX_CACHED_MODELS 调整。",
+    "inputs": {
+      "images": {
+        "name": "图像",
+        "tooltip": "要抠图的图像，支持单张或批量 [B,H,W,3|4]；视频帧可作为批次输入。"
+      },
+      "model_name": {
+        "name": "模型权重",
+        "tooltip": "权重文件：本地 models/background_removal 与 extra_model_paths.yaml 挂载目录里的 ben3 权重都会列出；auto: 预设首次运行时自动下载。"
+      },
+      "precision": {
+        "name": "精度",
+        "tooltip": "auto 在 CUDA 上用 fp16；CPU 始终 fp32；bf16 不支持时回退 fp16。",
+        "options": {
+          "auto": "自动（推荐）",
+          "fp16": "半精度 fp16",
+          "bf16": "bf16（不支持时回退 fp16）",
+          "fp32": "全精度 fp32"
+        }
+      },
+      "image_size": {
+        "name": "推理分辨率",
+        "tooltip": "模型推理分辨率（正方形，16 的倍数）。切换分辨率不重载权重。"
+      },
+      "batch_size": {
+        "name": "批次大小",
+        "tooltip": "每次前向处理的帧数；显存不足时调小。"
+      },
+      "background": {
+        "name": "背景类型",
+        "tooltip": "transparent 输出带 alpha 的 RGBA；其余输出合成到纯色背景的 RGB。",
+        "options": {
+          "transparent": "透明背景（RGBA）",
+          "black": "黑底",
+          "white": "白底",
+          "green": "绿幕",
+          "custom": "自定义颜色"
+        }
+      },
+      "custom_color_hex": {
+        "name": "自定义背景色",
+        "tooltip": "background=custom 时生效，如 #00FF00。"
+      },
+      "invert_mask": {
+        "name": "反转遮罩",
+        "tooltip": "反转 MASK 与 alpha：主体变透明、背景留下。"
+      },
+      "keep_model_loaded": {
+        "name": "保留模型显存",
+        "tooltip": "关掉后执行完把模型移回 CPU 并清显存；连续跑多张时开着更快。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "图像",
+        "tooltip": "抠图结果：transparent 为带透明通道的 RGBA；其余为纯色底合成图。"
+      },
+      "1": {
+        "name": "遮罩",
+        "tooltip": "alpha 单通道遮罩 [B,H,W]，白=前景。"
+      }
+    }
+  },
+  "QG_BEN3UnloadModels": {
+    "display_name": "QG BEN3 释放显存",
+    "description": "手动把缓存的所有 BEN3 模型移回 CPU、清空缓存并释放显存。放在工作流末尾按需回收。",
+    "inputs": {
+      "images": {
+        "name": "图像",
+        "tooltip": "可选：接上游图像保证本节点在去背景之后执行；不影响输出。"
+      }
+    },
+    "outputs": {}
   }
 }

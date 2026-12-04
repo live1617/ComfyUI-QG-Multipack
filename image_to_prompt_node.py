@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import io
+import io as _pyio  # 标准库 io 让位给 V3 的 comfy_api.latest.io
 import json
 import re
 import sys
@@ -55,8 +55,11 @@ import urllib.request
 
 import numpy as np
 
+from comfy_api.latest import io  # V3 节点形态；V1 兼容视图由基类提供
+
 from . import prompt_rules as _rules
 from . import translate_core as _translate
+from . import qg_api_service as _API
 
 TIMEOUT = 120
 MAX_TOKENS = 1024
@@ -189,28 +192,20 @@ def parse_vision_choice(choice: str) -> tuple:
 
 
 def resolve_vision_target(choice: str) -> dict:
-    """选项 → 实际请求要用的地址、模型、Key。
+    """兼容旧调用名：只做视觉模型清单校验，凭据解析交给服务层。
 
-    Key 的优先级与翻译节点一致：服务商条目自带的 > config.json 里那条
-    遗留的单 key。这样老配置不用迁移。
+    返回对象里的字段是 ``endpoint`` / ``credential``，节点层不读取凭据值，
+    也不在本地配置与网络请求之间建立直接关联。
     """
-    provider, model = parse_vision_choice(choice)
-    if not provider:
+    _provider, model = parse_vision_choice(choice)
+    if not _provider:
         raise ValueError("没有选择视觉服务")
     if not model:
         raise ValueError(
             f"视觉服务「{choice}」没有解析出模型名。下拉里应该是"
             "「服务商/模型」的形式；自定义服务商请在设置面板里填上模型。"
         )
-    entry = _translate.resolve_provider(provider)
-    url = str(entry.get("api_url") or "").strip()
-    if not url:
-        raise ValueError(
-            f"服务商「{provider}」没有配置 API 地址。打开 设置 → QG 工具 → "
-            "API 服务商补上，或者把节点上的视觉服务换成别的。"
-        )
-    key = str(entry.get("api_key") or "").strip() or _translate.config_api_key()
-    return {"provider": provider, "model": model, "api_url": url, "api_key": key}
+    return _API.resolve_target(choice, label="图像反推", kind="vision")
 
 
 # --------------------------------------------------------------------------
@@ -302,7 +297,7 @@ def tensor_to_data_url(image, max_side: int = 1024, quality: int = 75) -> str:
     pil = Image.fromarray(pixels, mode="RGB")
     if max(pil.size) > max_side:
         pil.thumbnail((max_side, max_side), Image.LANCZOS)
-    buffer = io.BytesIO()
+    buffer = _pyio.BytesIO()
     pil.save(buffer, format="JPEG", quality=quality, optimize=True)
     encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
     return "data:image/jpeg;base64," + encoded
@@ -354,12 +349,8 @@ def image_fingerprint(image) -> str:
 # 请求
 # --------------------------------------------------------------------------
 
-class _HTTPFailure(RuntimeError):
-    """带状态码的 HTTP 失败，用来判断值不值得降级重试。"""
-
-    def __init__(self, code: int, message: str):
-        super().__init__(message)
-        self.code = int(code)
+# 兼容旧名：带状态码的异常定义在服务层，节点层只看 code 决定降级。
+_HTTPFailure = _API.CallError
 
 
 def _thinking_payload(model: str) -> dict:
@@ -417,170 +408,12 @@ def _build_multi_messages(system_text: str, image_data_list: list) -> list:
     ]
 
 
-def _opener(url: str):
-    """本地地址绕过系统代理。
-
-    Ollama 在 127.0.0.1 时走系统代理会被代理应答成 502，这个坑在设置面板
-    和两个节点上都出现过。
-    """
-    host = (urllib.parse.urlparse(url).hostname or "").lower()
-    if host in ("127.0.0.1", "localhost", "::1"):
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    return urllib.request.build_opener()
-
-
-def _headers(key: str) -> dict:
-    headers = {"Content-Type": "application/json"}
-    if key:
-        headers["Authorization"] = "Bearer " + key
-    return headers
-
-
-def _post(url: str, key: str, payload: dict) -> dict:
-    """一次 POST，返回解析后的 JSON。"""
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers=_headers(key),
-        method="POST",
-    )
-    try:
-        with _opener(url).open(request, timeout=TIMEOUT) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as error:
-        detail = ""
-        try:
-            detail = _translate.redact_secrets(
-                error.read().decode("utf-8", "replace")[:400], (key,))
-        except Exception:  # noqa: BLE001 - 错误正文是尽力而为
-            pass
-        raise _HTTPFailure(error.code, detail or str(error)) from error
-    except urllib.error.URLError as error:
-        raise RuntimeError(
-            f"连不上模型服务：{error.reason}。检查网络、代理和 API 地址。"
-        ) from error
-    except OSError as error:  # 含超时
-        raise RuntimeError(
-            f"模型服务请求失败（{TIMEOUT} 秒超时或连接中断）：{error}"
-        ) from error
-    except json.JSONDecodeError as error:
-        raise RuntimeError(f"模型服务返回的不是 JSON：{error}") from error
-
-
 # --------------------------------------------------------------------------
 # 流式输出
 # --------------------------------------------------------------------------
 
 # 前端监听的事件名（web/qg_stream.js 里同名）
 STREAM_EVENT = "qg-vlm-stream"
-
-
-def _content_of(part) -> str:
-    """OpenAI 的 content 有时是字符串，有时是 [{type, text}] 数组。"""
-    if isinstance(part, list):
-        return "".join(
-            str(item.get("text") or "") if isinstance(item, dict) else str(item)
-            for item in part)
-    return str(part or "")
-
-
-def _delta_text(chunk: dict) -> str:
-    """一条流式 chunk 里新增的那段文本。"""
-    try:
-        choice = chunk["choices"][0]
-    except (KeyError, IndexError, TypeError):
-        return ""
-    delta = choice.get("delta")
-    if isinstance(delta, dict):
-        return _content_of(delta.get("content"))
-    return ""
-
-
-def _message_text(chunk: dict) -> str:
-    """有些服务在 SSE 里只发完整 message（不发 delta），用它兜底。"""
-    try:
-        choice = chunk["choices"][0]
-    except (KeyError, IndexError, TypeError):
-        return ""
-    message = choice.get("message")
-    if isinstance(message, dict):
-        return _content_of(message.get("content"))
-    return ""
-
-
-def _post_stream(url: str, key: str, payload: dict, on_delta=None) -> str:
-    """流式调用，边收边回调；返回拼好的完整文本。
-
-    服务端不认 ``stream`` 时（返回 application/json 整包）也能工作：按
-    Content-Type 判断一次，直接把它当普通响应读。判断放在响应头而不是
-    首行，是因为有些中转站把 SSE 也标成 text/plain。
-    """
-    body = dict(payload)
-    body["stream"] = True
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
-        headers=_headers(key),
-        method="POST",
-    )
-    try:
-        with _opener(url).open(request, timeout=TIMEOUT) as response:
-            ctype = str(response.headers.get("Content-Type") or "").lower()
-            if "event-stream" not in ctype and "json" in ctype:
-                # 整包 JSON：不支持流式的服务
-                text = _extract_text(json.loads(response.read().decode("utf-8")))
-                if on_delta:
-                    on_delta(text)
-                return text
-
-            text = ""
-            fallback = ""
-            for raw in response:
-                line = raw.decode("utf-8", "replace").strip()
-                if not line.startswith("data:"):
-                    continue
-                chunk = line[5:].strip()
-                if chunk == "[DONE]":
-                    break
-                try:
-                    obj = json.loads(chunk)
-                except ValueError:
-                    continue
-                piece = _delta_text(obj)
-                if piece:
-                    text += piece
-                    # 回调抛异常不能打断取流：预览只是锦上添花
-                    if on_delta:
-                        try:
-                            on_delta(text)
-                        except Exception:  # noqa: BLE001
-                            pass
-                elif not fallback:
-                    fallback = _message_text(obj)
-            if not text:
-                text = fallback
-            if not text:
-                raise RuntimeError(
-                    "流式响应里没有取到任何文本，这条服务可能不支持 stream。")
-            return text
-    except urllib.error.HTTPError as error:
-        detail = ""
-        try:
-            detail = _translate.redact_secrets(
-                error.read().decode("utf-8", "replace")[:400], (key,))
-        except Exception:  # noqa: BLE001
-            pass
-        raise _HTTPFailure(error.code, detail or str(error)) from error
-    except urllib.error.URLError as error:
-        raise RuntimeError(
-            f"连不上模型服务：{error.reason}。检查网络、代理和 API 地址。"
-        ) from error
-    except OSError as error:  # 含超时
-        raise RuntimeError(
-            f"模型服务请求失败（{TIMEOUT} 秒超时或连接中断）：{error}"
-        ) from error
-    except json.JSONDecodeError as error:
-        raise RuntimeError(f"模型服务返回的不是 JSON：{error}") from error
 
 
 def stream_pusher(label: str = "反推"):
@@ -727,9 +560,8 @@ def _ask(messages: list, target: dict, on_delta=None, vision: bool = True) -> st
 
     def call(payload: dict) -> str:
         if on_delta:
-            return _post_stream(
-                target["api_url"], target["api_key"], payload, on_delta)
-        return _extract_text(_post(target["api_url"], target["api_key"], payload))
+            return _API.post_stream(target, payload, on_delta)
+        return _extract_text(_API.post_json(target, payload))
 
     # Level 0 完整；Level 1 去思考参数；Level 2 只留 model + messages。
     # 只对 400 降级——401/429 这些降级也没用，早点把原因告诉用户。
@@ -765,33 +597,16 @@ def _ask(messages: list, target: dict, on_delta=None, vision: bool = True) -> st
 # 本地 Ollama 释放显存
 # --------------------------------------------------------------------------
 
-def release_local_model(provider: str, model: str) -> None:
-    """反推完把本地 Ollama 的模型请出显存；云端服务安静跳过。"""
-    if not provider or not model:
-        return
-    entry = _translate.resolve_provider(provider)
-    parsed = urllib.parse.urlparse(str(entry.get("api_url") or ""))
-    host = (parsed.hostname or "").lower()
-    if host not in ("127.0.0.1", "localhost", "::1"):
-        return
-    base = f"{parsed.scheme or 'http'}://{parsed.hostname}:{parsed.port or 11434}"
-    body = json.dumps({"model": model, "keep_alive": 0}).encode("utf-8")
-    request = urllib.request.Request(
-        base + "/api/generate", data=body,
-        headers={"Content-Type": "application/json"}, method="POST")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    try:
-        with opener.open(request, timeout=15):
-            pass
-    except Exception as error:  # noqa: BLE001 - 卸载失败不影响结果
-        print(f"[QG-ImageToPrompt] 释放 Ollama 模型失败（不影响结果）：{error}")
+def release_local_model(target: dict) -> None:
+    """兼容旧调用名：本地模型释放逻辑已移到服务层。"""
+    _API.release_local_model(target)
 
 
 # --------------------------------------------------------------------------
 # 节点
 # --------------------------------------------------------------------------
 
-class QGImageToPrompt:
+class QGImageToPrompt(io.ComfyNode):
     """图像 → 提示词。单张出文本，batch 出合并文本 + 逐帧列表。"""
 
     CATEGORY = "QG 工具"
@@ -802,7 +617,7 @@ class QGImageToPrompt:
     ]
 
     @classmethod
-    def INPUT_TYPES(cls):
+    def define_schema(cls):
         # 规则来自 rules.json（设置面板的规则管理器），这里只负责把名字列出来。
         # 列表里额外带上改名前的旧名：ComfyUI 提交工作流时会按这个列表校验，
         # 少了旧名，存量工作流会在校验阶段就被拒（Value not in list），走不到
@@ -812,136 +627,68 @@ class QGImageToPrompt:
         default_rule = current["name"] if current and current["name"] in rules else rules[0]
         services = vision_choices()
         default = DEFAULT_SERVICE if DEFAULT_SERVICE in services else services[0]
-        return {
-            "required": {
-                "image": (
-                    "IMAGE",
-                    {
-                        "tooltip": (
-                            "要反推的图片。接 batch 时逐帧独立反推，合成文本用 "
-                            "--- 分隔，第二个输出口给出逐帧结果。"
-                        ),
-                    },
-                ),
-                "rule": (
-                    rules,
-                    {
-                        "default": default_rule,
-                        "tooltip": (
-                            "反推规则，来自 设置 → QG 工具 → 提示词规则。不同规则"
-                            "观察的重点和成文格式完全不同：像素级描述出长段落，"
-                            "Tag 标签流出逗号标签，图像编辑指令配合 user prompt "
-                            "出改动指令。想改措辞或加一条新规则，去设置面板里改，"
-                            "这里会自动跟着变。"
-                        ),
-                    },
-                ),
-                "custom_rule": (
-                    "BOOLEAN",
-                    {
-                        "default": False,
-                        "label_on": "Enable",
-                        "label_off": "Disable",
-                        "tooltip": (
-                            "打开后用下面的「自定义规则」整段替换上面的预设规则"
-                            "（不是追加）。适合固定一种输出格式反复使用。"
-                        ),
-                    },
-                ),
-                "custom_rule_content": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "multiline": True,
-                        "tooltip": (
-                            "自定义规则内容，只在「自定义规则」打开时生效。"
-                            "写清观察顺序和输出格式，比如「只输出英文标签，"
-                            "逗号分隔，不要句子」。"
-                        ),
-                    },
-                ),
-                "user_prompt": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "multiline": True,
-                        "tooltip": (
-                            "附加要求，会拼在规则后面一起发给模型。比如"
-                            "「重点描述服装材质」「这是要换成夜景」。"
-                            "「图像编辑指令」规则靠它说明要改什么。"
-                        ),
-                    },
-                ),
-                "vlm_service": (
-                    services,
-                    {
-                        "default": default,
-                        "tooltip": (
-                            "用哪家的视觉模型。列表是「服务商/模型」：地址与 Key "
-                            "取自 设置 → QG 工具 → API 服务商，节点上只选名字。"
-                            "想用清单外的模型，就在设置面板里加一个服务商条目，"
-                            "填上模型名，它会出现在这里。"
-                        ),
-                    },
-                ),
-                "auto_unload": (
-                    "BOOLEAN",
-                    {
-                        "default": True,
-                        "label_on": "Enable",
-                        "label_off": "Disable",
-                        "tooltip": (
-                            "反推完立刻把本地 Ollama 的视觉模型请出显存，给后面"
-                            "的采样器腾地方。云端服务忽略这个开关。"
-                        ),
-                    },
-                ),
-                "seed": (
-                    "INT",
-                    {
-                        "default": 0,
-                        "min": 0,
-                        "max": 0xffffffffffffffff,
-                        "control_after_generate": True,
-                        "tooltip": (
-                            "不影响确定性，只控制节点要不要重跑。固定时同一张图"
-                            "复用上次结果、不重复扣费；切成 randomize 就每跑一次"
-                            "重新反推，用来换一种措辞。"
-                        ),
-                    },
-                ),
-            },
-            "optional": {
-                **{
-                    key: (
-                        "IMAGE",
-                        {
-                            "tooltip": (
-                                "可选的额外图片。接入任意一个后，所有已连接的图"
-                                "（含主口 batch 的全部帧）会合并进一次请求，由"
-                                "模型综合描述输出一条结果；只接主口时保持原有"
-                                "行为。前端会随连接自动增减这些口。"
-                            ),
-                        },
-                    )
-                    for key in EXTRA_IMAGE_KEYS
-                },
-            },
-        }
-
-    RETURN_TYPES = ("STRING", "STRING")
-    RETURN_NAMES = ("提示词输出", "提示词列表")
-    OUTPUT_TOOLTIPS = (
-        "反推得到的提示词；batch 时是各帧结果用 --- 连接。",
-        "逐帧结果列表；单张时只有一个元素。",
-    )
-    OUTPUT_IS_LIST = (False, True)
-    FUNCTION = "execute"
+        extra_tip = (
+            "可选的额外图片。接入任意一个后，所有已连接的图"
+            "（含主口 batch 的全部帧）会合并进一次请求，由"
+            "模型综合描述输出一条结果；只接主口时保持原有"
+            "行为。前端会随连接自动增减这些口。")
+        return io.Schema(
+            node_id="QG_ImageToPrompt",
+            category=cls.CATEGORY,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.Image.Input("image", tooltip=(
+                    "要反推的图片。接 batch 时逐帧独立反推，合成文本用 "
+                    "--- 分隔，第二个输出口给出逐帧结果。")),
+                io.Combo.Input("rule", options=rules, default=default_rule, tooltip=(
+                    "反推规则，来自 设置 → QG 工具 → 提示词规则。不同规则"
+                    "观察的重点和成文格式完全不同：像素级描述出长段落，"
+                    "Tag 标签流出逗号标签，图像编辑指令配合 user prompt "
+                    "出改动指令。想改措辞或加一条新规则，去设置面板里改，"
+                    "这里会自动跟着变。")),
+                io.Boolean.Input("custom_rule", default=False,
+                                 label_on="Enable", label_off="Disable", tooltip=(
+                    "打开后用下面的「自定义规则」整段替换上面的预设规则"
+                    "（不是追加）。适合固定一种输出格式反复使用。")),
+                io.String.Input("custom_rule_content", default="", multiline=True, tooltip=(
+                    "自定义规则内容，只在「自定义规则」打开时生效。"
+                    "写清观察顺序和输出格式，比如「只输出英文标签，"
+                    "逗号分隔，不要句子」。")),
+                io.String.Input("user_prompt", default="", multiline=True, tooltip=(
+                    "附加要求，会拼在规则后面一起发给模型。比如"
+                    "「重点描述服装材质」「这是要换成夜景」。"
+                    "「图像编辑指令」规则靠它说明要改什么。")),
+                io.Combo.Input("vlm_service", options=services, default=default, tooltip=(
+                    "用哪家的视觉模型。列表是「服务商/模型」：地址与 Key "
+                    "取自 设置 → QG 工具 → API 服务商，节点上只选名字。"
+                    "想用清单外的模型，就在设置面板里加一个服务商条目，"
+                    "填上模型名，它会出现在这里。")),
+                io.Boolean.Input("auto_unload", default=True,
+                                 label_on="Enable", label_off="Disable", tooltip=(
+                    "反推完立刻把本地 Ollama 的视觉模型请出显存，给后面"
+                    "的采样器腾地方。云端服务忽略这个开关。")),
+                io.Int.Input("seed", default=0, min=0, max=0xffffffffffffffff,
+                             control_after_generate=True, tooltip=(
+                    "不影响确定性，只控制节点要不要重跑。固定时同一张图"
+                    "复用上次结果、不重复扣费；切成 randomize 就每跑一次"
+                    "重新反推，用来换一种措辞。")),
+                *[io.Image.Input(key, optional=True, tooltip=extra_tip)
+                  for key in EXTRA_IMAGE_KEYS],
+            ],
+            outputs=[
+                io.String.Output(
+                    "提示词输出",
+                    tooltip="反推得到的提示词；batch 时是各帧结果用 --- 连接。"),
+                io.String.Output(
+                    "提示词列表", is_output_list=True,
+                    tooltip="逐帧结果列表；单张时只有一个元素。"),
+            ],
+        )
 
     @classmethod
-    def IS_CHANGED(cls, image=None, rule="", custom_rule=False,
-                   custom_rule_content="", user_prompt="", vlm_service="",
-                   auto_unload=True, seed=0, **kwargs):
+    def fingerprint_inputs(cls, image=None, rule="", custom_rule=False,
+                           custom_rule_content="", user_prompt="", vlm_service="",
+                           auto_unload=True, seed=0, **kwargs):
         """图、规则、服务或种子变了才重跑。
 
         用 md5 拼而不是内置 ``hash()``：字符串 hash 每个进程带随机盐，重启
@@ -965,8 +712,15 @@ class QGImageToPrompt:
         ])
         return hashlib.md5(blob.encode("utf-8")).hexdigest()
 
-    def execute(self, image, rule, custom_rule, custom_rule_content,
+    @classmethod
+    def execute(cls, image, rule, custom_rule, custom_rule_content,
                 user_prompt, vlm_service, auto_unload=True, seed=0, **kwargs):
+        return io.NodeOutput(*cls()._execute_impl(
+            image, rule, custom_rule, custom_rule_content,
+            user_prompt, vlm_service, auto_unload, seed, **kwargs))
+
+    def _execute_impl(self, image, rule, custom_rule, custom_rule_content,
+                      user_prompt, vlm_service, auto_unload=True, seed=0, **kwargs):
         extras = [kwargs.get(key) for key in EXTRA_IMAGE_KEYS]
         if image is None and not any(e is not None for e in extras):
             raise RuntimeError(
@@ -1040,7 +794,7 @@ class QGImageToPrompt:
                     push("反推失败：%s" % error, done=True)
                 raise
             if auto_unload:
-                release_local_model(target["provider"], target["model"])
+                release_local_model(target)
             return (answer, [answer])
 
         # 原行为：单张 / 主口 batch 逐帧独立反推
@@ -1081,7 +835,7 @@ class QGImageToPrompt:
             raise
 
         if auto_unload:
-            release_local_model(target["provider"], target["model"])
+            release_local_model(target)
 
         if len(results) == 1:
             return (results[0], results)

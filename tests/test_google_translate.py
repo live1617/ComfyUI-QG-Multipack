@@ -12,6 +12,9 @@ import types
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
 sys.path.insert(0, PKG)
+sys.path.insert(0, HERE)
+
+import qg_v3_contract  # noqa: E402
 
 # ---- stub：server / aiohttp 必须在加载模块前就位 ----
 server_mod = types.ModuleType("server")
@@ -198,14 +201,14 @@ mod.GOOGLE_TRANSLATION_API_KEY = orig_key
 # 🔴 D5 之后保持 fake requests（别恢复真实模块——E 组再跑就会真实联网打 Google）
 mod.requests = _FakeModuleRequests(payload=FREE_PAYLOAD)
 
-print("\n=== E. 节点契约（V1 风格） ===")
+print("\n=== E. 节点契约（统一契约层，V1/V3 通用） ===")
 mappings = mod.NODE_CLASS_MAPPINGS
 check("注册 key 是 QG_GoogleTranslate", list(mappings) == ["QG_GoogleTranslate"], list(mappings))
 node_cls = mappings["QG_GoogleTranslate"]
 check("显示名 QG 谷歌翻译",
       mod.NODE_DISPLAY_NAME_MAPPINGS["QG_GoogleTranslate"] == "QG 谷歌翻译")
 check("分类 QG 工具", node_cls.CATEGORY == "QG 工具")
-it = node_cls.INPUT_TYPES()
+it = qg_v3_contract.inputs_v1(node_cls)
 req = it["required"]
 check("四个控件", sorted(req) == ["from_translate", "manual_translate", "text", "to_translate"],
       sorted(req))
@@ -217,9 +220,10 @@ check("手动翻译默认关", req["manual_translate"][1]["default"] is False)
 check("文本默认空多行", req["text"][1]["default"] == "" and req["text"][1].get("multiline"))
 check("tooltip 全中文", all(
     "\u4e00" <= (req[k][1].get("tooltip") or " ")[0] <= "\u9fff" for k in req))
-check("RETURN 单路 STRING", node_cls.RETURN_TYPES == ("STRING",))
-check("输出槽名 translated_text", node_cls.RETURN_NAMES == ("translated_text",))
-check("FUNCTION 是 translate_text", node_cls.FUNCTION == "translate_text")
+_types, _names, _is_list = qg_v3_contract.outputs_of(node_cls)
+check("RETURN 单路 STRING", _types == ("STRING",))
+check("输出槽名 translated_text", _names == ("translated_text",))
+check("execute 存在（V3 classmethod）", hasattr(node_cls, "execute"))
 check("DESCRIPTION 全 ASCII", node_cls.DESCRIPTION.isascii())
 
 node = node_cls()

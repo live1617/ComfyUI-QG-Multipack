@@ -28,6 +28,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
 sys.path.insert(0, PKG)
+sys.path.insert(0, HERE)
+import qg_v3_contract as _v3  # noqa: E402  V1/V3 统一的节点执行入口
 _comfy_root = os.environ.get("QG_COMFY_ROOT") or os.path.abspath(
     os.path.join(PKG, "..", ".."))
 if os.path.isdir(_comfy_root):
@@ -210,22 +212,27 @@ safe("分段译文拼回不丢字、不硬塞换行",
      and "\n" not in chunked)
 
 pt._CACHE.clear()
-node = pt.QGPromptTranslate()
+# 节点 execute 已迁 V3（classmethod 返回 io.NodeOutput），走契约层统一折成 tuple；
+# 这样 V1/V3 两种形态的断言写法可以保持一致。
+def run_pt(text):
+    return _v3.run_node(pt.QGPromptTranslate, text, "English", pt.BAIDU)
+
+
 safe("节点 execute：中文→英文走通整条链路",
-     lambda: node.execute("一只猫", "English", pt.BAIDU) == ("EN:一只猫",))
+     lambda: run_pt("一只猫") == ("EN:一只猫",))
 safe("节点 execute：空文本直通",
-     lambda: node.execute("", "English", pt.BAIDU) == ("",))
+     lambda: run_pt("") == ("",))
 safe("节点 execute：原文已是目标语言则跳过请求",
-     lambda: node.execute("a cat", "English", pt.BAIDU) == ("a cat",))
+     lambda: run_pt("a cat") == ("a cat",))
 LLM_REPLY["mode"] = "sign_error"
 pt._CACHE.clear()
 safe("节点 execute：翻译失败不挡工作流、原文原样输出",
-     lambda: node.execute("另一只猫", "English", pt.BAIDU) == ("另一只猫",))
+     lambda: run_pt("另一只猫") == ("另一只猫",))
 LLM_REPLY["mode"] = "ok"
 pt._CACHE.clear()
-node.execute("缓存猫", "English", pt.BAIDU)
+run_pt("缓存猫")
 before = len(RECORDS)
-node.execute("缓存猫", "English", pt.BAIDU)
+run_pt("缓存猫")
 safe("节点 execute：命中缓存不重复请求", lambda: len(RECORDS) == before)
 
 print()

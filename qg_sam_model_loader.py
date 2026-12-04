@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import os
 
+from comfy_api.latest import io  # V3 节点形态；V1 兼容视图由基类提供
+
 # 候选根推导 / 递归扫描 / 路径安全解析 / 设备解析 全部走公共层，
 # 与 YOLO 检测器加载器共用一份实现；本模块只保留 SAM 特有的后端分流与加载。
 try:
@@ -196,32 +198,10 @@ class QGSamModel:
         return mask, score
 
 
-class QGSamModelLoader:
+class QGSamModelLoader(io.ComfyNode):
     """加载本机 SAM 权重，输出自造 QG_SAM_MODEL。"""
 
     CATEGORY = "QG 工具"
-    FUNCTION = "load_model"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        models = _scan_models()
-        if not models:
-            models = ["（未找到 SAM 模型，请检查 models/sams 或设置 QG_SAMS_DIR）"]
-        return {
-            "required": {
-                "model_name": (models, {
-                    "tooltip": "本机 SAM 权重（models/sams，含子目录，最多 3 层）。按文件名自动识别 vit_b/vit_l/vit_h；文件名含 sam_hq 的按 HQ-SAM 后端加载（需另装 segment-anything-hq）。",
-                }),
-                "device": (["auto", "cpu", "cuda"], {
-                    "default": "auto",
-                    "tooltip": "推理设备。auto 自动选 CUDA（可用时），cpu 强制 CPU，cuda 不可用时自动回退 CPU。",
-                }),
-            },
-        }
-
-    RETURN_TYPES = (SAM_TYPE,)
-    RETURN_NAMES = ("sam_model",)
-    OUTPUT_TOOLTIPS = ("自造 SAM 对象 QG_SAM_MODEL，只能接本包的 QG 简易 Seg 检测节点。",)
     DESCRIPTION = (
         "Load a local SAM weight and return a self-contained QG_SAM_MODEL object. "
         "Independent of Impact-Pack. Uses segment_anything for Meta SAM weights and "
@@ -230,8 +210,35 @@ class QGSamModelLoader:
     SEARCH_ALIASES = ["SAM 加载器", "SAM 模型", "分割模型", "HQ-SAM"]
 
     @classmethod
-    def IS_CHANGED(cls, model_name, device="auto"):
+    def define_schema(cls):
+        models = _scan_models()
+        if not models:
+            models = ["（未找到 SAM 模型，请检查 models/sams 或设置 QG_SAMS_DIR）"]
+        return io.Schema(
+            node_id="QG_SamModelLoader",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.Combo.Input("model_name", options=models, tooltip=(
+                    "本机 SAM 权重（models/sams，含子目录，最多 3 层）。按文件名自动识别 "
+                    "vit_b/vit_l/vit_h；文件名含 sam_hq 的按 HQ-SAM 后端加载（需另装 segment-anything-hq）。")),
+                io.Combo.Input("device", options=["auto", "cpu", "cuda"],
+                               default="auto", tooltip=(
+                    "推理设备。auto 自动选 CUDA（可用时），cpu 强制 CPU，cuda 不可用时自动回退 CPU。")),
+            ],
+            outputs=[io.Custom(SAM_TYPE).Output(
+                "sam_model",
+                tooltip="自造 SAM 对象 QG_SAM_MODEL，只能接本包的 QG 简易 Seg 检测节点。")],
+        )
+
+    @classmethod
+    def fingerprint_inputs(cls, model_name, device="auto"):
         return _scan.file_signature(_resolve_model_path(model_name))
+
+    @classmethod
+    def execute(cls, model_name, device="auto"):
+        return io.NodeOutput(*cls().load_model(model_name, device))
 
     def load_model(self, model_name, device="auto"):
         path = _resolve_model_path(model_name)

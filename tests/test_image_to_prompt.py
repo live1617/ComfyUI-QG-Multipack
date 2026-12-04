@@ -20,6 +20,9 @@ import numpy as np
 shell = types.ModuleType("qg_pack")
 shell.__path__ = [PKG]
 sys.modules["qg_pack"] = shell
+sys.path.insert(0, HERE)
+import qg_v3_contract as _contract  # noqa: E402 - V1/V3 共用读取层
+
 mod = importlib.import_module("qg_pack.image_to_prompt_node")
 
 ok = lambda c: "PASS" if c else "FAIL"
@@ -56,7 +59,7 @@ check("认不出服务商", (p, m) == ("不认识的东西", ""), (p, m))
 print("\n=== B. 解析到请求参数 ===")
 target = mod.resolve_vision_target("Zhipu GLM/glm-4.6v-flash")
 check("模型来自选项", target["model"] == "glm-4.6v-flash", target["model"])
-check("地址来自预设", target["api_url"].endswith("/chat/completions"), target["api_url"])
+check("地址来自预设", target["endpoint"].endswith("/chat/completions"), target["endpoint"])
 check("服务商名回填", target["provider"] == "Zhipu GLM", target["provider"])
 try:
     mod.resolve_vision_target("Zhipu GLM")
@@ -133,16 +136,16 @@ print("\n=== H. 400 降级 ===")
 seen = []
 
 
-def fake_post(url, key, payload):
+def fake_post(target, payload):
     seen.append(dict(payload))
     if len(seen) == 1:
         raise mod._HTTPFailure(400, "unknown field thinking")
     return {"choices": [{"message": {"content": "一只猫"}}]}
 
 
-original_post = mod._post
-mod._post = fake_post
-t = {"model": "glm-4.6v-flash", "api_url": "https://x/chat/completions", "api_key": "k"}
+original_post = mod._API.post_json
+mod._API.post_json = fake_post
+t = {"model": "glm-4.6v-flash", "endpoint": "https://x/chat/completions", "credential": "k"}
 out = mod.ask_vision("规则", "data:image/jpeg;base64,AAA", t)
 check("降级后拿到结果", out == "一只猫", out)
 check("第一次带 thinking", "thinking" in seen[0], list(seen[0]))
@@ -152,12 +155,12 @@ check("第二次仍保留 max_tokens", "max_tokens" in seen[1])
 seen.clear()
 
 
-def fake_fail(url, key, payload):
+def fake_fail(target, payload):
     seen.append(dict(payload))
     raise mod._HTTPFailure(400, "still bad")
 
 
-mod._post = fake_fail
+mod._API.post_json = fake_fail
 try:
     mod.ask_vision("规则", "data:image/jpeg;base64,AAA", t)
     check("全 400 应抛错", False)
@@ -170,12 +173,12 @@ check("最后一级只剩 model+messages",
 seen.clear()
 
 
-def fake_401(url, key, payload):
+def fake_401(target, payload):
     seen.append(dict(payload))
     raise mod._HTTPFailure(401, "bad key")
 
 
-mod._post = fake_401
+mod._API.post_json = fake_401
 try:
     mod.ask_vision("规则", "data:image/jpeg;base64,AAA", t)
     check("401 应抛错", False)
@@ -183,10 +186,10 @@ except RuntimeError as e:
     check("401 不降级", len(seen) == 1, len(seen))
     check("401 提示 Key", "Key" in str(e) or "鉴权" in str(e), str(e)[:60])
 
-mod._post = original_post
+mod._API.post_json = original_post
 
 print("\n=== I. 节点定义 ===")
-spec = mod.QGImageToPrompt.INPUT_TYPES()
+spec = _contract.inputs_v1(mod.QGImageToPrompt)
 order = list(spec["required"])
 check("控件顺序与截图一致",
       order == ["image", "rule", "custom_rule", "custom_rule_content",
@@ -197,21 +200,22 @@ check("视觉服务默认可用",
       spec["required"]["vlm_service"][1]["default"] in spec["required"]["vlm_service"][0],
       spec["required"]["vlm_service"][1]["default"])
 check("种子可控生成后", spec["required"]["seed"][1]["control_after_generate"] is True)
-check("两个输出", mod.QGImageToPrompt.RETURN_TYPES == ("STRING", "STRING"))
-check("列表输出", mod.QGImageToPrompt.OUTPUT_IS_LIST == (False, True))
-check("中文端口名", mod.QGImageToPrompt.RETURN_NAMES == ("提示词输出", "提示词列表"))
+_types, _names, _is_list = _contract.outputs_of(mod.QGImageToPrompt)
+check("两个输出", _types == ("STRING", "STRING"))
+check("列表输出", _is_list == (False, True))
+check("中文端口名", _names == ("提示词输出", "提示词列表"))
 
 print("\n=== J. 指纹输入 ===")
 cls = mod.QGImageToPrompt
 base = dict(image=a, rule=mod.DEFAULT_RULE, custom_rule=False,
             custom_rule_content="", user_prompt="", vlm_service=mod.DEFAULT_SERVICE,
             auto_unload=True, seed=0)
-check("同参数同指纹", cls.IS_CHANGED(**base) == cls.IS_CHANGED(**base))
+check("同参数同指纹", _contract.fingerprint_of(cls, **base) == _contract.fingerprint_of(cls, **base))
 changed = dict(base, seed=1)
-check("换种子换指纹", cls.IS_CHANGED(**base) != cls.IS_CHANGED(**changed))
+check("换种子换指纹", _contract.fingerprint_of(cls, **base) != _contract.fingerprint_of(cls, **changed))
 changed = dict(base, user_prompt="夜景")
-check("换附加要求换指纹", cls.IS_CHANGED(**base) != cls.IS_CHANGED(**changed))
-check("是 md5 长度", len(cls.IS_CHANGED(**base)) == 32)
+check("换附加要求换指纹", _contract.fingerprint_of(cls, **base) != _contract.fingerprint_of(cls, **changed))
+check("是 md5 长度", len(_contract.fingerprint_of(cls, **base)) == 32)
 
 print("\n=== K. 多图合并（对齐 MUJUN-2025 fork，GPL-3.0）===")
 check("glm-4.6v 上限 100", mod.model_max_images("glm-4.6v-flash") == 100)
@@ -251,8 +255,8 @@ try:
 
     def fake_target(choice):
         return {"provider": "Zhipu GLM", "model": "glm-4.6v-flash",
-                "api_url": "http://example.invalid/chat/completions",
-                "api_key": ""}
+                "endpoint": "http://example.invalid/chat/completions",
+                "credential": ""}
 
     mod._ask = fake_ask
     mod.resolve_vision_target = fake_target
@@ -265,11 +269,11 @@ try:
     check("一次请求带两张图", sum(1 for c in seen_msgs[-1][1]["content"]
                                  if c["type"] == "image_url") == 2)
 
-    fp_a = cls.IS_CHANGED(image=small1, rule=mod.DEFAULT_RULE, image2=small2)
-    fp_b = cls.IS_CHANGED(image=small1, rule=mod.DEFAULT_RULE, image2=small1)
+    fp_a = _contract.fingerprint_of(cls, image=small1, rule=mod.DEFAULT_RULE, image2=small2)
+    fp_b = _contract.fingerprint_of(cls, image=small1, rule=mod.DEFAULT_RULE, image2=small1)
     check("换额外图换指纹", fp_a != fp_b)
     check("断开额外口也换指纹",
-          fp_a != cls.IS_CHANGED(image=small1, rule=mod.DEFAULT_RULE))
+          fp_a != _contract.fingerprint_of(cls, image=small1, rule=mod.DEFAULT_RULE))
 
     calls_count = []
     mod._ask = lambda m, t, on_delta=None, vision=True: (

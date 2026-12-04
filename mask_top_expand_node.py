@@ -31,6 +31,8 @@ import numpy as np
 import torch
 from PIL import Image, ImageFilter
 
+from comfy_api.latest import io
+
 CENTER_MODES = ["top_center", "bbox_center", "mask_center"]
 DEFAULT_EXPAND_X = 50
 DEFAULT_EXPAND_Y = 100
@@ -99,13 +101,10 @@ def expand_frame(plane, expand_x, expand_y, mode="top_center",
     return rect
 
 
-class QGMaskTopExpand:
+class QGMaskTopExpand(io.ComfyNode):
     """头顶遮罩扩展：向上补矩形，可与原遮罩合并。"""
 
     CATEGORY = "QG 工具"
-    RETURN_TYPES = ("MASK",)
-    RETURN_NAMES = ("mask",)
-    FUNCTION = "execute"
     DESCRIPTION = (
         "Adds a rectangular cap above the highest point of a mask, so an "
         "outpaint node has room to grow hair upwards. Every frame of a batch is "
@@ -115,38 +114,38 @@ class QGMaskTopExpand:
     SEARCH_ALIASES = ["头顶", "遮罩扩展", "top mask", "outpaint", "扩图"]
 
     @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "mask": ("MASK", {
-                    "tooltip": "以这张遮罩的顶边为基准，往外扩出新矩形。",
-                }),
-                "expand_x": ("INT", {
-                    "default": DEFAULT_EXPAND_X, "min": 0, "max": 4096, "step": 1,
-                    "tooltip": "半宽（像素）：矩形横向范围是中心点 ± 这个值。",
-                }),
-                "expand_y": ("INT", {
-                    "default": DEFAULT_EXPAND_Y, "min": 0, "max": 4096, "step": 1,
-                    "tooltip": "矩形在遮罩最高像素之上再往上走多少。",
-                }),
-                "center_mode": (list(CENTER_MODES), {
-                    "default": "top_center",
-                    "tooltip": "top_center：顶边那一行的中位横坐标。bbox_center：遮罩外框的"
-                               "中心。mask_center：质心。",
-                }),
-                "feather": ("INT", {
-                    "default": 0, "min": 0, "max": 256, "step": 1,
-                    "tooltip": "矩形边缘的高斯模糊半径。0 是硬边。",
-                }),
-                "keep_original": ("BOOLEAN", {
-                    "default": True,
-                    "label_on": "Merge", "label_off": "Replace",
-                    "tooltip": "合并：与输入遮罩取并集。替换：只输出新矩形。",
-                }),
-            },
-        }
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_MaskTopExpand",
+            display_name="QG 头顶遮罩扩展",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.Mask.Input("mask", tooltip="以这张遮罩的顶边为基准，往外扩出新矩形。"),
+                io.Int.Input("expand_x", default=DEFAULT_EXPAND_X, min=0, max=4096, step=1,
+                    tooltip="半宽（像素）：矩形横向范围是中心点 ± 这个值。"),
+                io.Int.Input("expand_y", default=DEFAULT_EXPAND_Y, min=0, max=4096, step=1,
+                    tooltip="矩形在遮罩最高像素之上再往上走多少。"),
+                io.Combo.Input("center_mode", options=list(CENTER_MODES), default="top_center",
+                    tooltip="top_center：顶边那一行的中位横坐标。bbox_center：遮罩外框的"
+                            "中心。mask_center：质心。"),
+                io.Int.Input("feather", default=0, min=0, max=256, step=1,
+                    tooltip="矩形边缘的高斯模糊半径。0 是硬边。"),
+                io.Boolean.Input("keep_original", default=True,
+                    label_on="Merge", label_off="Replace",
+                    tooltip="合并：与输入遮罩取并集。替换：只输出新矩形。"),
+            ],
+            outputs=[io.Mask.Output("mask")],
+        )
 
-    def execute(self, mask, expand_x=DEFAULT_EXPAND_X, expand_y=DEFAULT_EXPAND_Y,
+    @classmethod
+    def execute(cls, mask, expand_x=DEFAULT_EXPAND_X, expand_y=DEFAULT_EXPAND_Y,
+                center_mode="top_center", feather=0, keep_original=True):
+        return io.NodeOutput(*cls()._execute_impl(
+            mask, expand_x, expand_y, center_mode, feather, keep_original))
+
+    def _execute_impl(self, mask, expand_x=DEFAULT_EXPAND_X, expand_y=DEFAULT_EXPAND_Y,
                 center_mode="top_center", feather=0, keep_original=True):
         batch, was_2d = _as_bhw(mask)
         device = mask.device

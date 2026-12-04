@@ -17,6 +17,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
 COMFY = os.path.dirname(os.path.dirname(PKG))
+sys.path.insert(0, HERE)
+import qg_v3_contract  # noqa: E402
 
 Total = 0
 Failed = 0
@@ -62,14 +64,13 @@ check("显示名已登记",
       bool(mod.NODE_DISPLAY_NAME_MAPPINGS.get("QG_IDPhotoSizePicker")))
 check("类名与注册一致", cls.__name__ == "QGIDPhotoSizePicker")
 check("分类是 QG 工具", cls.CATEGORY == "QG 工具")
-check("FUNCTION 指向 pick 且方法存在",
-      cls.FUNCTION == "pick" and callable(getattr(cls, "pick", None)))
+check("pick 方法存在（execute 转发到它）", callable(getattr(cls, "pick", None)))
 
 print("== [2] 预设与裁剪 / 参数节点同源（接得上才叫能连） ==")
-it = cls.INPUT_TYPES()["required"]
+it = qg_v3_contract.inputs_v1(cls)["required"]
 own = list(it["preset"][0])
-crop_opts = list(crop.QGIDPhotoCrop.INPUT_TYPES()["required"]["preset"][0])
-param_opts = list(params.QGIDPhotoParams.INPUT_TYPES()["required"]["preset"][0])
+crop_opts = list(qg_v3_contract.inputs_v1(crop.QGIDPhotoCrop)["required"]["preset"][0])
+param_opts = list(qg_v3_contract.inputs_v1(params.QGIDPhotoParams)["required"]["preset"][0])
 check("自己的 preset 下拉 == PRESET_ORDER", own == list(helpers.PRESET_ORDER))
 check("与裁剪节点预设逐项相同", own == crop_opts,
       "本节点 %d 项 / 裁剪 %d 项" % (len(own), len(crop_opts)))
@@ -82,14 +83,25 @@ check("其余四个控件齐全",
       str(sorted(it)))
 
 print("== [3] 输出槽契约 ==")
-check("四路输出", len(cls.RETURN_TYPES) == 4, str(len(cls.RETURN_TYPES)))
-check("第 1 槽是列表而不是字符串", isinstance(cls.RETURN_TYPES[0], list),
-      type(cls.RETURN_TYPES[0]).__name__)
-check("第 1 槽内容 == PRESET_ORDER", cls.RETURN_TYPES[0] == list(helpers.PRESET_ORDER))
-check("后三槽都是 INT", tuple(cls.RETURN_TYPES[1:]) == ("INT", "INT", "INT"))
+# 契约层把 V3 的 Combo.Output（GET_NODE_INFO_V1 里压成 'COMBO'）
+# 还原成选项列表，对齐 V1 基准与真机 object_info 的 combo 输出通道。
+_types, _names, _ = qg_v3_contract.outputs_of(cls)
+check("四路输出", len(_types) == 4, str(len(_types)))
+check("第 1 槽是列表而不是字符串", isinstance(_types[0], list),
+      type(_types[0]).__name__)
+check("第 1 槽内容 == PRESET_ORDER", _types[0] == list(helpers.PRESET_ORDER))
+check("后三槽都是 INT", tuple(_types[1:]) == ("INT", "INT", "INT"))
 check("输出名是 preset/width/height/dpi",
-      tuple(cls.RETURN_NAMES) == ("preset", "width", "height", "dpi"))
-check("四路都有 tooltip", len(cls.RETURN_TOOLTIPS) == 4)
+      _names == ("preset", "width", "height", "dpi"))
+# V1 时代写的 RETURN_TOOLTIPS 是无效写法（ComfyUI 只认 OUTPUT_TOOLTIPS），真机无提示；
+# ISSUES #226 收尾时改用 V3 Output(tooltip=) 补回，四槽都要有。
+_tips = qg_v3_contract.as_v1(cls)["output_tooltips"]
+check("四条输出提示都已生效", len(_tips) == 4, str(_tips))
+check("输出提示都是非空中文",
+      all(isinstance(t, str) and t.strip() and not t.isascii() for t in _tips),
+      str(_tips))
+check("preset 槽提示讲下游预设下拉", "预设" in _tips[0], _tips[0])
+check("width 槽提示讲像素宽", "像素宽" in _tips[1], _tips[1])
 
 print("== [4] 后端类型校验实测（本节点的核心契约） ==")
 sys.path.insert(0, COMFY)
@@ -101,7 +113,7 @@ except Exception as exc:  # 环境缺 ComfyUI 运行时才算失败，不静默�
 check("能导入 ComfyUI 的 validate_node_input", validate_node_input is not None)
 
 if validate_node_input is not None:
-    out_type = cls.RETURN_TYPES[0]
+    out_type = _types[0]
     check("本节点输出 × 裁剪预设输入 → 放行",
           validate_node_input(out_type, crop_opts) is True)
     check("本节点输出 × 参数预设输入 → 放行",

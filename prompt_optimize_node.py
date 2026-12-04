@@ -34,8 +34,11 @@ from __future__ import annotations
 
 import hashlib
 
+from comfy_api.latest import io  # V3 节点形态；V1 兼容视图由基类提供
+
 from . import prompt_rules as _rules
 from . import translate_core as _translate
+from . import qg_api_service as _API
 from .image_to_prompt_node import (
     NO_THINKING_HINT, ask_text, clean_answer, release_local_model, stream_pusher,
 )
@@ -67,27 +70,8 @@ def default_service() -> str:
 
 
 def resolve_service(choice: str) -> dict:
-    """下拉选项 → 请求要用的地址、模型、Key，缺什么就说什么。"""
-    choice = str(choice or "").strip()
-    if not choice:
-        raise ValueError(
-            "QG 提示词优化：没有选择 LLM 服务。节点上选一个，"
-            "或者在 设置 → QG 工具 → API 服务商 里先配一家。")
-    entry = _translate.resolve_provider(choice)
-    provider = str(entry.get("provider") or "").strip()
-    url = str(entry.get("api_url") or "").strip()
-    model = str(entry.get("model") or "").strip()
-    if not url:
-        raise ValueError(
-            f"QG 提示词优化：服务商「{provider or choice}」没有配置 API 地址。"
-            "打开 设置 → QG 工具 → API 服务商 补上，或换成别家。")
-    if not model:
-        raise ValueError(
-            f"QG 提示词优化：服务「{choice}」没有解析出模型名。"
-            "自定义服务商请在设置面板里把模型填上。")
-    key = str(entry.get("api_key") or "").strip() or _translate.config_api_key()
-    return {"provider": provider or choice, "model": model,
-            "api_url": url, "api_key": key}
+    """兼容旧调用名：解析与凭据读取统一在 qg_api_service。"""
+    return _API.resolve_target(choice, label="提示词优化", kind="llm")
 
 
 def merge_texts(text, extra_text) -> str:
@@ -100,7 +84,7 @@ def merge_texts(text, extra_text) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
-class QGPromptOptimize:
+class QGPromptOptimize(io.ComfyNode):
     """提示词优化：扩写 / 润色 / 改写英文，规则来自规则库 optimize 组。"""
 
     CATEGORY = "QG 工具"
@@ -111,7 +95,7 @@ class QGPromptOptimize:
     ]
 
     @classmethod
-    def INPUT_TYPES(cls):
+    def define_schema(cls):
         # 只列 optimize 组：反推规则（像素级描述、Tag 标签流…）写的是「怎么
         # 看图」，套到纯文本上会让模型开始描述一段文字「看起来像什么」。
         rules = _rules.node_rule_choices(("optimize",)) or [FALLBACK_RULE]
@@ -122,118 +106,54 @@ class QGPromptOptimize:
         default = default_service()
         if default not in services:
             default = services[0]
-        return {
-            "required": {
-                "text": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "multiline": True,
-                        "tooltip": (
-                            "要优化的提示词，直接写在这里。也可以接上游的文本输出"
-                            "（右键这个输入框 → Convert to input），或者用下面的"
-                            " extra_text 口——两路会合在一起处理。"
-                        ),
-                    },
-                ),
-                "rule": (
-                    rules,
-                    {
-                        "default": default_rule,
-                        "tooltip": (
-                            "优化规则，来自 设置 → QG 工具 → 提示词规则 的「提示词"
-                            "优化规则」页。扩写-通用补细节但保留原意；润色-精炼只"
-                            "去重调序、不加料；扩写-细节质感专攻材质与光影；改写-"
-                            "英文输出逗号短语，喂 SDXL / Flux。改措辞或加新规则去"
-                            "设置面板，这里会自动跟着变。"
-                        ),
-                    },
-                ),
-                "custom_rule": (
-                    "BOOLEAN",
-                    {
-                        "default": False,
-                        "label_on": "Enable",
-                        "label_off": "Disable",
-                        "tooltip": (
-                            "打开后用下面的「自定义规则」整段替换上面的规则"
-                            "（不是追加）。追加会让两套互相矛盾的格式要求打架。"
-                        ),
-                    },
-                ),
-                "custom_rule_content": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "multiline": True,
-                        "tooltip": (
-                            "自定义规则正文，只在「自定义规则」打开时生效。写清"
-                            "任务、要补什么、禁止什么、输出形态——这四段缺一段，"
-                            "模型就容易自由发挥。"
-                        ),
-                    },
-                ),
-                "llm_service": (
-                    services,
-                    {
-                        "default": default,
-                        "tooltip": (
-                            "用哪家的哪个模型。列表是「服务商」或「服务商/模型」："
-                            "地址与 Key 取自 设置 → QG 工具 → API 服务商，节点上"
-                            "只选名字，工作流里不落密钥。纯文本任务，任何对话模型"
-                            "都能干，不必挑视觉模型。"
-                        ),
-                    },
-                ),
-                "auto_unload": (
-                    "BOOLEAN",
-                    {
-                        "default": True,
-                        "label_on": "Enable",
-                        "label_off": "Disable",
-                        "tooltip": (
-                            "优化完立刻把本地 Ollama 的模型请出显存，给后面的采样器"
-                            "腾地方。云端服务忽略这个开关。"
-                        ),
-                    },
-                ),
-                "seed": (
-                    "INT",
-                    {
-                        "default": 0,
-                        "min": 0,
-                        "max": 0xffffffffffffffff,
-                        "control_after_generate": True,
-                        "tooltip": (
-                            "不参与推理，只控制节点要不要重跑。固定时同一段原文"
-                            "复用上次结果、不重复扣费；切成 randomize 就每跑一次"
-                            "换一种写法，用来挑一版最喜欢的。"
-                        ),
-                    },
-                ),
-            },
-            "optional": {
-                "extra_text": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "forceInput": True,
-                        "tooltip": (
-                            "另一路文本，接上游节点用（比如反推出来的提示词）。"
-                            "连上就和上面的 text 合在一起优化；不接时忽略。"
-                        ),
-                    },
-                ),
-            },
-        }
-
-    RETURN_TYPES = ("STRING",)
-    RETURN_NAMES = ("提示词输出",)
-    OUTPUT_TOOLTIPS = ("优化后的提示词，可直接接采样器的正向提示词。",)
-    FUNCTION = "execute"
+        return io.Schema(
+            node_id="QG_PromptOptimize",
+            category=cls.CATEGORY,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.String.Input("text", default="", multiline=True, tooltip=(
+                    "要优化的提示词，直接写在这里。也可以接上游的文本输出"
+                    "（右键这个输入框 → Convert to input），或者用下面的"
+                    " extra_text 口——两路会合在一起处理。")),
+                io.Combo.Input("rule", options=rules, default=default_rule, tooltip=(
+                    "优化规则，来自 设置 → QG 工具 → 提示词规则 的「提示词"
+                    "优化规则」页。扩写-通用补细节但保留原意；润色-精炼只"
+                    "去重调序、不加料；扩写-细节质感专攻材质与光影；改写-"
+                    "英文输出逗号短语，喂 SDXL / Flux。改措辞或加新规则去"
+                    "设置面板，这里会自动跟着变。")),
+                io.Boolean.Input("custom_rule", default=False,
+                                 label_on="Enable", label_off="Disable", tooltip=(
+                    "打开后用下面的「自定义规则」整段替换上面的规则"
+                    "（不是追加）。追加会让两套互相矛盾的格式要求打架。")),
+                io.String.Input("custom_rule_content", default="", multiline=True, tooltip=(
+                    "自定义规则正文，只在「自定义规则」打开时生效。写清"
+                    "任务、要补什么、禁止什么、输出形态——这四段缺一段，"
+                    "模型就容易自由发挥。")),
+                io.Combo.Input("llm_service", options=services, default=default, tooltip=(
+                    "用哪家的哪个模型。列表是「服务商」或「服务商/模型」："
+                    "地址与 Key 取自 设置 → QG 工具 → API 服务商，节点上"
+                    "只选名字，工作流里不落密钥。纯文本任务，任何对话模型"
+                    "都能干，不必挑视觉模型。")),
+                io.Boolean.Input("auto_unload", default=True,
+                                 label_on="Enable", label_off="Disable", tooltip=(
+                    "优化完立刻把本地 Ollama 的模型请出显存，给后面的采样器"
+                    "腾地方。云端服务忽略这个开关。")),
+                io.Int.Input("seed", default=0, min=0, max=0xffffffffffffffff,
+                             control_after_generate=True, tooltip=(
+                    "不参与推理，只控制节点要不要重跑。固定时同一段原文"
+                    "复用上次结果、不重复扣费；切成 randomize 就每跑一次"
+                    "换一种写法，用来挑一版最喜欢的。")),
+                io.String.Input("extra_text", default="", force_input=True,
+                                optional=True, tooltip=(
+                    "另一路文本，接上游节点用（比如反推出来的提示词）。"
+                    "连上就和上面的 text 合在一起优化；不接时忽略。")),
+            ],
+            outputs=[io.String.Output(
+                "提示词输出", tooltip="优化后的提示词，可直接接采样器的正向提示词。")],
+        )
 
     @classmethod
-    def VALIDATE_INPUTS(cls, llm_service=""):
+    def validate_inputs(cls, llm_service=""):
         """只接管 ``llm_service`` 一项，其余输入照常走默认校验。
 
         下拉里现在不列视觉专用模型，老工作流（或设置面板里删掉的自定义
@@ -244,9 +164,9 @@ class QGPromptOptimize:
         return True
 
     @classmethod
-    def IS_CHANGED(cls, text="", rule="", custom_rule=False,
-                   custom_rule_content="", llm_service="", auto_unload=True,
-                   seed=0, extra_text="", **_kwargs):
+    def fingerprint_inputs(cls, text="", rule="", custom_rule=False,
+                           custom_rule_content="", llm_service="", auto_unload=True,
+                           seed=0, extra_text="", **_kwargs):
         """原文、规则、服务或种子变了才重跑。
 
         用 md5 而不是内置 ``hash()``：字符串 hash 每个进程带随机盐，重启后
@@ -267,8 +187,15 @@ class QGPromptOptimize:
         ])
         return hashlib.md5(blob.encode("utf-8")).hexdigest()
 
-    def execute(self, text, rule, custom_rule, custom_rule_content,
+    @classmethod
+    def execute(cls, text, rule, custom_rule, custom_rule_content,
                 llm_service, auto_unload=True, seed=0, extra_text=""):
+        return io.NodeOutput(*cls()._execute_impl(
+            text, rule, custom_rule, custom_rule_content,
+            llm_service, auto_unload, seed, extra_text))
+
+    def _execute_impl(self, text, rule, custom_rule, custom_rule_content,
+                      llm_service, auto_unload=True, seed=0, extra_text=""):
         source = merge_texts(text, extra_text)
         if not source:
             raise RuntimeError(
@@ -317,7 +244,7 @@ class QGPromptOptimize:
             raise
         finally:
             if auto_unload:
-                release_local_model(target["provider"], target["model"])
+                release_local_model(target)
 
         if not answer:
             raise RuntimeError(

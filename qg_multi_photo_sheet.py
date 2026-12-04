@@ -25,6 +25,8 @@ import numpy as np
 import torch
 from PIL import Image, ImageColor, ImageDraw, ImageOps
 
+from comfy_api.latest import io
+
 CM_PER_INCH = 2.54
 
 
@@ -160,68 +162,58 @@ def render_multi_sheet(frames, plan: MultiSheetPlan, bg_color="#FFFFFF",
     return canvas
 
 
-class QGMultiPhotoSheet:
+class QGMultiPhotoSheet(io.ComfyNode):
     CATEGORY = "QG 工具"
 
     @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "image": ("IMAGE", {
-                    "tooltip": "多人证件照，每人一帧（batch）。同一人要多张就多放几帧，按帧顺序逐格排。",
-                }),
-                "paper_w": ("FLOAT", {
-                    "default": 21.0, "min": 1.0, "max": 100.0, "step": 0.1,
-                    "tooltip": "纸张宽度，厘米。A4 为 21.0。",
-                }),
-                "paper_h": ("FLOAT", {
-                    "default": 29.7, "min": 1.0, "max": 100.0, "step": 0.1,
-                    "tooltip": "纸张高度，厘米。A4 为 29.7。",
-                }),
-                "dpi": ("INT", {
-                    "default": 300, "min": 72, "max": 3000, "step": 1,
-                    "tooltip": "打印分辨率，纸张厘米 × dpi 决定出图像素。",
-                }),
-                "cols": ("INT", {
-                    "default": 3, "min": 1, "max": 20, "step": 1,
-                    "tooltip": "每行几人；行数按人数自动算。实际列数不超过人数。",
-                }),
-                "margin_cm": ("FLOAT", {
-                    "default": 0.5, "min": 0.0, "max": 10.0, "step": 0.05,
-                    "tooltip": "四周安全边距，厘米。",
-                }),
-                "spacing_cm": ("FLOAT", {
-                    "default": 0.3, "min": 0.0, "max": 5.0, "step": 0.05,
-                    "tooltip": "人与人之间的间距，厘米。",
-                }),
-                "fit_to_paper": ("BOOLEAN", {
-                    "default": True,
-                    "tooltip": "人太多放不下时整体等比缩小格子；关闭则直接报错。",
-                }),
-            },
-            "optional": {
-                "bg_color": ("STRING", {
-                    "default": "#FFFFFF",
-                    "tooltip": "纸张底色，#RGB / #RRGGBB / 颜色名。默认白。",
-                }),
-                "border_px": ("INT", {
-                    "default": 0, "min": 0, "max": 50, "step": 1,
-                    "tooltip": "每格描边宽度，像素，画在格子内部。0 为不画。",
-                }),
-                "border_color": ("STRING", {
-                    "default": "#000000",
-                    "tooltip": "描边颜色，#RGB / #RRGGBB / 颜色名。",
-                }),
-            },
-        }
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_MultiPhotoSheet",
+            display_name="QG 多人证件照拼版",
+            category=cls.CATEGORY,
+            inputs=[
+                io.Image.Input("image", tooltip=
+                    "多人证件照，每人一帧（batch）。同一人要多张就多放几帧，按帧顺序逐格排。"),
+                io.Float.Input("paper_w", default=21.0, min=1.0, max=100.0, step=0.1, tooltip=
+                    "纸张宽度，厘米。A4 为 21.0。"),
+                io.Float.Input("paper_h", default=29.7, min=1.0, max=100.0, step=0.1, tooltip=
+                    "纸张高度，厘米。A4 为 29.7。"),
+                io.Int.Input("dpi", default=300, min=72, max=3000, step=1, tooltip=
+                    "打印分辨率，纸张厘米 × dpi 决定出图像素。"),
+                io.Int.Input("cols", default=3, min=1, max=20, step=1, tooltip=
+                    "每行几人；行数按人数自动算。实际列数不超过人数。"),
+                io.Float.Input("margin_cm", default=0.5, min=0.0, max=10.0, step=0.05, tooltip=
+                    "四周安全边距，厘米。"),
+                io.Float.Input("spacing_cm", default=0.3, min=0.0, max=5.0, step=0.05, tooltip=
+                    "人与人之间的间距，厘米。"),
+                io.Boolean.Input("fit_to_paper", default=True, tooltip=
+                    "人太多放不下时整体等比缩小格子；关闭则直接报错。"),
+                io.String.Input("bg_color", default="#FFFFFF", optional=True, tooltip=
+                    "纸张底色，#RGB / #RRGGBB / 颜色名。默认白。"),
+                io.Int.Input("border_px", default=0, min=0, max=50, step=1, optional=True, tooltip=
+                    "每格描边宽度，像素，画在格子内部。0 为不画。"),
+                io.String.Input("border_color", default="#000000", optional=True, tooltip=
+                    "描边颜色，#RGB / #RRGGBB / 颜色名。"),
+            ],
+            outputs=[
+                io.Image.Output("sheet"),
+                io.Int.Output("rows"),
+                io.Int.Output("cols"),
+                io.Int.Output("count"),
+            ],
+        )
 
-    RETURN_TYPES = ("IMAGE", "INT", "INT", "INT")
-    RETURN_NAMES = ("sheet", "rows", "cols", "count")
-    FUNCTION = "execute"
-
-    def execute(self, image, paper_w, paper_h, dpi, cols, margin_cm,
+    @classmethod
+    def execute(cls, image, paper_w, paper_h, dpi, cols, margin_cm,
                 spacing_cm, fit_to_paper, bg_color="#FFFFFF",
                 border_px=0, border_color="#000000"):
+        return io.NodeOutput(*cls()._execute_impl(
+            image, paper_w, paper_h, dpi, cols, margin_cm, spacing_cm,
+            fit_to_paper, bg_color, border_px, border_color))
+
+    def _execute_impl(self, image, paper_w, paper_h, dpi, cols, margin_cm,
+                      spacing_cm, fit_to_paper, bg_color="#FFFFFF",
+                      border_px=0, border_color="#000000"):
         batch = image if image.dim() == 4 else image.unsqueeze(0)
         if int(batch.shape[0]) == 0:
             raise ValueError(

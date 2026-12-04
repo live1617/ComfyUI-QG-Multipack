@@ -10,6 +10,10 @@
 避免把 PyTorch 的 ``model.eval()``、测试里的 ``exec(code, mod.__dict__)``
 （对照加载器，非节点本体）误判成违规。节点本体指包根目录下所有 .py，
 不含 tests/ 与 reference/。
+
+V3 无感（批 1 评估）：本文件 AST 扫的是违禁调用与 import，不看节点的
+INPUT_TYPES / RETURN_TYPES 声明，本包切 V3 不影响这里的红线检查；节点
+形态由 tests/qg_v3_contract.py 统一归一。见 test_v3_ast_sentinel context 层。
 """
 from __future__ import annotations
 
@@ -140,7 +144,7 @@ def main() -> int:
     pyproject = (PKG_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     m = _re.search(r"^description\s*=\s*\"([^\"]+)\"", pyproject, _re.M)
     desc = m.group(1) if m else ""
-    check("description 声明 30 个节点（与实际一致）", "30 个节点" in desc, desc[:120])
+    check("description 声明 33 个节点（与实际一致）", "33 个节点" in desc, desc[:120])
 
     # [tool.comfy].PublisherId 必填且非空（Registry 发布硬要求，创建后不可改）。
     pm = _re.search(r'^PublisherId\s*=\s*"([^"]*)"', pyproject, _re.M)

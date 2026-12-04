@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import os
 
+from comfy_api.latest import io  # V3 节点形态；V1 兼容视图由基类提供
+
 # 候选根推导 / 递归扫描 / 路径安全解析 / 设备解析 全部走公共层，
 # 与 SAM 加载器共用一份实现；本模块只保留 bbox/segm 这层类别特有的拼装。
 try:
@@ -178,33 +180,10 @@ class QGYoloDetector:
         return out
 
 
-class QGYoloDetectorLoader:
+class QGYoloDetectorLoader(io.ComfyNode):
     """加载本机 ultralytics 权重，输出自造 QG_YOLO_DETECTOR。"""
 
     CATEGORY = "QG 工具"
-    FUNCTION = "load_detector"
-
-    @classmethod
-    def INPUT_TYPES(cls):
-        models = ["bbox/" + x for x in _scan_models("bbox")]
-        models += ["segm/" + x for x in _scan_models("segm")]
-        if not models:
-            models = ["（未找到 ultralytics 模型，请检查 models/ultralytics/{bbox,segm}）"]
-        return {
-            "required": {
-                "model_name": (models, {
-                    "tooltip": "本机 ultralytics 权重。bbox/ 只出矩形框，segm/ 为实例分割权重；放在 models/ultralytics/bbox 或 segm 下（支持子目录，最多 3 层），或用 QG_ULTRALYTICS_DIR 指定目录。",
-                }),
-                "device": (["auto", "cpu", "cuda"], {
-                    "default": "auto",
-                    "tooltip": "推理设备。auto 自动选 CUDA（可用时），cpu 强制 CPU，cuda 不可用时自动回退 CPU。",
-                }),
-            },
-        }
-
-    RETURN_TYPES = (DETECTOR_TYPE,)
-    RETURN_NAMES = ("detector",)
-    OUTPUT_TOOLTIPS = ("自造检测对象 QG_YOLO_DETECTOR，只能接本包的 QG 简易 Seg 检测节点。",)
     DESCRIPTION = (
         "Load a local Ultralytics YOLO weight and return a self-contained QG_YOLO_DETECTOR "
         "object. Independent of Impact-Pack; requires the ultralytics package at runtime."
@@ -212,8 +191,36 @@ class QGYoloDetectorLoader:
     SEARCH_ALIASES = ["YOLO 加载器", "检测模型", "目标检测", "bbox 检测"]
 
     @classmethod
-    def IS_CHANGED(cls, model_name, device="auto"):
+    def define_schema(cls):
+        models = ["bbox/" + x for x in _scan_models("bbox")]
+        models += ["segm/" + x for x in _scan_models("segm")]
+        if not models:
+            models = ["（未找到 ultralytics 模型，请检查 models/ultralytics/{bbox,segm}）"]
+        return io.Schema(
+            node_id="QG_YoloDetectorLoader",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.Combo.Input("model_name", options=models, tooltip=(
+                    "本机 ultralytics 权重。bbox/ 只出矩形框，segm/ 为实例分割权重；放在 "
+                    "models/ultralytics/bbox 或 segm 下（支持子目录，最多 3 层），或用 QG_ULTRALYTICS_DIR 指定目录。")),
+                io.Combo.Input("device", options=["auto", "cpu", "cuda"],
+                               default="auto", tooltip=(
+                    "推理设备。auto 自动选 CUDA（可用时），cpu 强制 CPU，cuda 不可用时自动回退 CPU。")),
+            ],
+            outputs=[io.Custom(DETECTOR_TYPE).Output(
+                "detector",
+                tooltip="自造检测对象 QG_YOLO_DETECTOR，只能接本包的 QG 简易 Seg 检测节点。")],
+        )
+
+    @classmethod
+    def fingerprint_inputs(cls, model_name, device="auto"):
         return _scan.file_signature(_resolve_model_path(model_name))
+
+    @classmethod
+    def execute(cls, model_name, device="auto"):
+        return io.NodeOutput(*cls().load_detector(model_name, device))
 
     def load_detector(self, model_name, device="auto"):
         path = _resolve_model_path(model_name)

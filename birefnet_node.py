@@ -40,6 +40,7 @@ import torch
 from PIL import Image, ImageFilter
 
 import comfy.model_management as mm
+from comfy_api.latest import io
 
 # 根目录解析统一走 qg_model_paths（包上下文相对导入优先，顶层兜底给测试）。
 try:  # pragma: no cover - 取决于加载方式
@@ -617,7 +618,7 @@ def _frame_to_rgb_uint8(frame):
     return (array * 255.0 + 0.5).clip(0, 255).astype(np.uint8)
 
 
-class QGBiRefNet:
+class QGBiRefNet(io.ComfyNode):
     CATEGORY = "QG 工具"
     DESCRIPTION = (
         "高精度抠图。18 个 BiRefNet / RMBG 模型任选，首次使用自动下载到 "
@@ -630,42 +631,57 @@ class QGBiRefNet:
         "matting", "segmentation", "cutout", "抠图", "去背景", "去背",
         "蒙版", "qg",
     ]
-    FUNCTION = "run"
-    RETURN_TYPES = ("IMAGE", "MASK", "IMAGE")
-    RETURN_NAMES = ("IMAGE", "MASK", "MASK_IMAGE")
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_BiRefNet",
+            display_name="QG BiRefNet 去除背景",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.Image.Input("image", tooltip=
+                    "要抠图的图像。批次里每帧独立推理，输出与输入同尺寸。"),
+                io.Combo.Input("model", options=list(MODEL_CONFIG.keys()), tooltip=
+                    "BiRefNet 变体。general 通用；portrait 人像；matting / HR-matting "
+                    "适合发丝级半透明；HR 系列按 2048 推理，慢但边缘更细。首次选择会下载权重。"),
+                io.Float.Input("sensitivity", default=1.0, min=0.0, max=1.0, step=0.01,
+                    optional=True, tooltip=
+                    "遮罩亮度增益。1.0 保持模型原判；调小（如 0.8）让半透明边缘更倾向判成前景，"
+                    "适合浅色、透明或毛发多的主体。"),
+                io.Int.Input("mask_blur", default=0, min=0, max=64, step=1,
+                    optional=True, tooltip=
+                    "边缘高斯模糊半径（像素）。0 不模糊；1~3 能软化锯齿，值越大前景边缘越虚。"),
+                io.Int.Input("mask_offset", default=0, min=-20, max=20, step=1,
+                    optional=True, tooltip=
+                    "整体扩张/收缩遮罩（像素）。正值向外扩，吃掉一圈背景；负值向内收，去掉边缘残留的背景色。"),
+                io.Boolean.Input("invert_output", default=False, optional=True, tooltip=
+                    "反转遮罩：主体变透明、背景留下。做「去掉主体」时用。"),
+                io.Boolean.Input("refine_foreground", default=False, optional=True, tooltip=
+                    "前景颜色精修：对边缘过渡区做 alpha 混合，弱化半透明处残留的原背景色。"
+                    "需要 opencv（没装会给出安装命令）。"),
+                io.Boolean.Input("unload_model", default=False, optional=True, tooltip=
+                    "跑完把模型移出显存。连续跑多张时关掉更快；显存紧张或要和别的模型混用时打开。"),
+                io.Combo.Input("background", options=["Alpha", "Color"], default="Alpha",
+                    optional=True, tooltip=
+                    "输出图的底：Alpha 保留透明通道；Color 用下面的颜色铺底（输出不透明）。"),
+                io.String.Input("background_color", default="#222222", optional=True, tooltip=
+                    "底色，十六进制。支持 #RRGGBB 或 #RRGGBBAA（带透明度）。格式不对会直接报错。"),
+            ],
+            outputs=[
+                io.Image.Output("IMAGE"),
+                io.Mask.Output("MASK"),
+                io.Image.Output("MASK_IMAGE"),
+            ],
+        )
 
     @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "image": ("IMAGE", {"tooltip": "要抠图的图像。批次里每帧独立推理，输出与输入同尺寸。"}),
-                "model": (list(MODEL_CONFIG.keys()), {"tooltip":
-                    "BiRefNet 变体。general 通用；portrait 人像；matting / HR-matting "
-                    "适合发丝级半透明；HR 系列按 2048 推理，慢但边缘更细。首次选择会下载权重。"}),
-            },
-            "optional": {
-                "sensitivity": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01,
-                    "tooltip": "遮罩亮度增益。1.0 保持模型原判；调小（如 0.8）让半透明边缘更倾向判成前景，"
-                               "适合浅色、透明或毛发多的主体。"}),
-                "mask_blur": ("INT", {"default": 0, "min": 0, "max": 64, "step": 1,
-                    "tooltip": "边缘高斯模糊半径（像素）。0 不模糊；1~3 能软化锯齿，"
-                               "值越大前景边缘越虚。"}),
-                "mask_offset": ("INT", {"default": 0, "min": -20, "max": 20, "step": 1,
-                    "tooltip": "整体扩张/收缩遮罩（像素）。正值向外扩，吃掉一圈背景；"
-                               "负值向内收，去掉边缘残留的背景色。"}),
-                "invert_output": ("BOOLEAN", {"default": False,
-                    "tooltip": "反转遮罩：主体变透明、背景留下。做「去掉主体」时用。"}),
-                "refine_foreground": ("BOOLEAN", {"default": False,
-                    "tooltip": "前景颜色精修：对边缘过渡区做 alpha 混合，弱化半透明处残留的原背景色。"
-                               "需要 opencv（没装会给出安装命令）。"}),
-                "unload_model": ("BOOLEAN", {"default": False,
-                    "tooltip": "跑完把模型移出显存。连续跑多张时关掉更快；显存紧张或要和别的模型混用时打开。"}),
-                "background": (["Alpha", "Color"], {"default": "Alpha",
-                    "tooltip": "输出图的底：Alpha 保留透明通道；Color 用下面的颜色铺底（输出不透明）。"}),
-                "background_color": ("STRING", {"default": "#222222",
-                    "tooltip": "底色，十六进制。支持 #RRGGBB 或 #RRGGBBAA（带透明度）。格式不对会直接报错。"}),
-            },
-        }
+    def execute(cls, image, model, sensitivity=1.0, mask_blur=0, mask_offset=0,
+                invert_output=False, refine_foreground=False, unload_model=False,
+                background="Alpha", background_color="#222222"):
+        return io.NodeOutput(*cls().run(
+            image, model, sensitivity, mask_blur, mask_offset, invert_output,
+            refine_foreground, unload_model, background, background_color))
 
     def run(self, image, model, sensitivity=1.0, mask_blur=0, mask_offset=0,
             invert_output=False, refine_foreground=False, unload_model=False,

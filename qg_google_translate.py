@@ -30,6 +30,7 @@ import re
 import requests
 from server import PromptServer
 from aiohttp import web
+from comfy_api.latest import io
 
 # 连接超时 6s / 读取超时 20s。国内直连 Google 时连接阶段最容易被卡，收紧连接超时
 # 可以让第一跳尽快失败、立即落到第二跳（绕代理直连）重试。
@@ -392,7 +393,7 @@ DESCRIPTION = (
 )
 
 
-class QGGoogleTranslate:
+class QGGoogleTranslate(io.ComfyNode):
     """Translate a text prompt into another language with Google Translate."""
 
     CATEGORY = "QG 工具"
@@ -400,55 +401,35 @@ class QGGoogleTranslate:
         "translate", "translation", "translator", "google", "google translate",
         "谷歌翻译", "谷歌", "翻译", "中文翻译", "英文", "qg",
     ]
+    DESCRIPTION = DESCRIPTION
 
     @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "from_translate": (
-                    ["auto"] + list(LANGUAGES.keys()),
-                    {
-                        "default": "auto",
-                        "tooltip": (
-                            "原文语言。auto 让 Google 自动识别；下拉值是 BCP-47 语言码（如 zh-cn / en），存档里存的也是码，不随界面语言变。"
-                        ),
-                    },
-                ),
-                "to_translate": (
-                    list(LANGUAGES.keys()),
-                    {
-                        "default": "en",
-                        "tooltip": (
-                            "翻译成什么语言。默认英文——SAM 3 这类检测模型只认英文。"
-                        ),
-                    },
-                ),
-                "manual_translate": (
-                    "BOOLEAN",
-                    {
-                        "default": False,
-                        "tooltip": (
-                            "开启后节点不再自动翻译：排队运行时文本原样通过，用节点上的「手动翻译」按钮就地翻译。"
-                        ),
-                    },
-                ),
-                "text": (
-                    "STRING",
-                    {
-                        "default": "",
-                        "multiline": True,
-                        "tooltip": (
-                            "要翻译的文字。超过 Google 单次上限会按换行切分再拼回，一行一句切得最干净。"
-                        ),
-                    },
-                ),
-            },
-        }
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_GoogleTranslate",
+            display_name="QG 谷歌翻译",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.Combo.Input("from_translate",
+                    options=["auto"] + list(LANGUAGES.keys()), default="auto", tooltip=
+                    "原文语言。auto 让 Google 自动识别；下拉值是 BCP-47 语言码（如 zh-cn / en），存档里存的也是码，不随界面语言变。"),
+                io.Combo.Input("to_translate",
+                    options=list(LANGUAGES.keys()), default="en", tooltip=
+                    "翻译成什么语言。默认英文——SAM 3 这类检测模型只认英文。"),
+                io.Boolean.Input("manual_translate", default=False, tooltip=
+                    "开启后节点不再自动翻译：排队运行时文本原样通过，用节点上的「手动翻译」按钮就地翻译。"),
+                io.String.Input("text", default="", multiline=True, tooltip=
+                    "要翻译的文字。超过 Google 单次上限会按换行切分再拼回，一行一句切得最干净。"),
+            ],
+            outputs=[io.String.Output("translated_text")],
+        )
 
-    RETURN_TYPES = ("STRING",)
-    RETURN_NAMES = ("translated_text",)
-    FUNCTION = "translate_text"
-    DESCRIPTION = DESCRIPTION
+    @classmethod
+    def execute(cls, from_translate, to_translate, manual_translate, text):
+        return io.NodeOutput(*cls().translate_text(
+            from_translate, to_translate, manual_translate, text))
 
     def translate_text(self, from_translate, to_translate, manual_translate, text):
         text = normalize_text(text)

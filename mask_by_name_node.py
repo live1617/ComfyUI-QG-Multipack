@@ -57,6 +57,8 @@ import uuid
 
 import torch
 
+from comfy_api.latest import io
+
 from .mask_by_name_helpers import (
     IF_NOTHING,
     MISSING_CKPT,
@@ -79,6 +81,11 @@ from .mask_by_name_helpers import (
 
 # What the frontend could read to show "found N" on the node (reserved).
 UI_KEY = "qg_mask_by_name"
+
+# 预览文件名前缀。V3 节点执行时实例被 ComfyUI 的 lock_class 锁住，
+# __init__ 里不能写 self.xxx（会报 immutable instance），所以不做实例属性；
+# 文件名本身已带时间戳 + 随机串，固定前缀不会互相覆盖。
+_PREVIEW_PREFIX = "qg_mask_by_name"
 
 # The file this node exists for. First in the dropdown when present, so the
 # node arrives ready to run.
@@ -257,7 +264,7 @@ def _save_preview(image01_hwc: torch.Tensor, prefix: str) -> dict:
         return {}
 
 
-class QGMaskByName:
+class QGMaskByName(io.ComfyNode):
     """Type what to find, get its mask and a cut-out. Search by SAM 3."""
 
     CATEGORY = "QG 工具"
@@ -266,143 +273,71 @@ class QGMaskByName:
         "text to mask", "prompt mask", "object mask", "select by name",
         "remove background", "cut out", "auto mask", "qg",
     ]
-    # An output node, so Find can run it on its own.
-    OUTPUT_NODE = True
 
     @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "image": ("IMAGE", {"tooltip": "要搜索的图片。"}),
-                "checkpoint": (
-                    _checkpoint_list(),
-                    {
-                        "default": _checkpoint_default(),
-                        "tooltip": (
-                            "SAM 3 检查点：sam3.1_multiplex_fp16.safetensors（放 models/checkpoints，或 extra_model_paths.yaml 里配置的 checkpoints 目录）。节点内部加载，无需检查点加载器；文件里的文字读取器负责读名称，无需单独的 CLIP。"
-                        ),
-                    },
-                ),
-                "name": (
-                    "STRING",
-                    {
-                        "default": "the person",
-                        "multiline": False,
-                        "tooltip": "要找什么，几个普通词即可，如「那只狗」「红色夹克」。要找多个物体就用逗号隔开。",
-                    },
-                ),
-                "several": (
-                    list(SEVERAL),
-                    {
-                        "default": SEVERAL[0],
-                        "tooltip": "匹配到多个物体时：全部合并成一个蒙版，或只取面积最大的那个。",
-                    },
-                ),
-                "grow": (
-                    "INT",
-                    {
-                        "default": 0,
-                        "min": 0,
-                        "max": 512,
-                        "step": 1,
-                        "tooltip": "蒙版向外扩多少像素。0 保持精确轮廓。",
-                    },
-                ),
-                "soften": (
-                    "FLOAT",
-                    {
-                        "default": 0.0,
-                        "min": 0.0,
-                        "max": 100.0,
-                        "step": 0.5,
-                        "tooltip": "蒙版边缘软化多少像素。0 保持硬边。",
-                    },
-                ),
-                "if_nothing": (
-                    list(IF_NOTHING),
-                    {
-                        "default": IF_NOTHING[0],
-                        "tooltip": (
-                            "没有任何匹配时怎么办。终止运行：工作流在此停止并给出提示，本节点之后一律不跑。空蒙版：继续运行，输出一张全黑蒙版。"
-                        ),
-                    },
-                ),
-            },
-            "optional": {
-                "preview": (
-                    "BOOLEAN",
-                    {
-                        "default": True,
-                        "tooltip": "在节点上显示染色+描边的找到区域。关掉可省去写临时预览文件。",
-                    },
-                ),
-                "drop_small": (
-                    "BOOLEAN",
-                    {
-                        "default": True,
-                        "tooltip": (
-                            "剔除搜索偶尔在目标旁边留下的零碎小白斑——蒙版里独立、不属于目标的小岛。面积最大的一块永远保留。"
-                        ),
-                    },
-                ),
-                "small_size": (
-                    "FLOAT",
-                    {
-                        "default": SMALL_RATIO * 100.0,
-                        "min": 0.1,
-                        "max": 50.0,
-                        "step": 0.5,
-                        "tooltip": (
-                            "多小的一块算零碎噪点：以最大块面积的百分比计。仅在「剔除碎块」开启时生效。"
-                        ),
-                    },
-                ),
-                "threshold": (
-                    "FLOAT",
-                    {
-                        "default": SURENESS,
-                        "min": 0.05,
-                        "max": 0.95,
-                        "step": 0.05,
-                        "tooltip": (
-                            "SAM 3 判定「匹配」所需的最低确信度。小物体被漏掉就调低；把不是目标的东西框进来了就调高。"
-                        ),
-                    },
-                ),
-                "fill_holes": (
-                    "BOOLEAN",
-                    {
-                        "default": False,
-                        "tooltip": (
-                            "填补完全位于蒙版内部的空隙（分割在头发、布料上常留的洞）。开启后得到实心形状。"
-                        ),
-                    },
-                ),
-                "free_vram": (
-                    "BOOLEAN",
-                    {
-                        "default": False,
-                        "tooltip": (
-                            "搜索结束后立刻把 SAM 3 移出显存。后面还要加载大模型的工作流建议开启；关闭则下一次搜索稍快。"
-                        ),
-                    },
-                ),
-            },
-        }
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_MaskByName",
+            display_name="QG 文字取蒙版",
+            category=cls.CATEGORY,
+            search_aliases=cls.SEARCH_ALIASES,
+            # An output node, so Find can run it on its own.
+            is_output_node=True,
+            inputs=[
+                io.Image.Input("image", tooltip="要搜索的图片。"),
+                io.Combo.Input(
+                    "checkpoint", options=_checkpoint_list(),
+                    default=_checkpoint_default(), tooltip=
+                    "SAM 3 检查点：sam3.1_multiplex_fp16.safetensors（放 models/checkpoints，"
+                    "或 extra_model_paths.yaml 里配置的 checkpoints 目录）。节点内部加载，"
+                    "无需检查点加载器；文件里的文字读取器负责读名称，无需单独的 CLIP。"),
+                io.String.Input(
+                    "name", default="the person", multiline=False, tooltip=
+                    "要找什么，几个普通词即可，如「那只狗」「红色夹克」。要找多个物体就用逗号隔开。"),
+                io.Combo.Input(
+                    "several", options=list(SEVERAL), default=SEVERAL[0], tooltip=
+                    "匹配到多个物体时：全部合并成一个蒙版，或只取面积最大的那个。"),
+                io.Int.Input("grow", default=0, min=0, max=512, step=1, tooltip=
+                    "蒙版向外扩多少像素。0 保持精确轮廓。"),
+                io.Float.Input("soften", default=0.0, min=0.0, max=100.0, step=0.5,
+                    tooltip="蒙版边缘软化多少像素。0 保持硬边。"),
+                io.Combo.Input(
+                    "if_nothing", options=list(IF_NOTHING), default=IF_NOTHING[0], tooltip=
+                    "没有任何匹配时怎么办。终止运行：工作流在此停止并给出提示，本节点之后一律不跑。"
+                    "空蒙版：继续运行，输出一张全黑蒙版。"),
+                io.Boolean.Input("preview", default=True, optional=True, tooltip=
+                    "在节点上显示染色+描边的找到区域。关掉可省去写临时预览文件。"),
+                io.Boolean.Input("drop_small", default=True, optional=True, tooltip=
+                    "剔除搜索偶尔在目标旁边留下的零碎小白斑——蒙版里独立、不属于目标的小岛。"
+                    "面积最大的一块永远保留。"),
+                io.Float.Input("small_size", default=SMALL_RATIO * 100.0, min=0.1,
+                    max=50.0, step=0.5, optional=True, tooltip=
+                    "多小的一块算零碎噪点：以最大块面积的百分比计。仅在「剔除碎块」开启时生效。"),
+                io.Float.Input("threshold", default=SURENESS, min=0.05, max=0.95,
+                    step=0.05, optional=True, tooltip=
+                    "SAM 3 判定「匹配」所需的最低确信度。小物体被漏掉就调低；"
+                    "把不是目标的东西框进来了就调高。"),
+                io.Boolean.Input("fill_holes", default=False, optional=True, tooltip=
+                    "填补完全位于蒙版内部的空隙（分割在头发、布料上常留的洞）。开启后得到实心形状。"),
+                io.Boolean.Input("free_vram", default=False, optional=True, tooltip=
+                    "搜索结束后立刻把 SAM 3 移出显存。后面还要加载大模型的工作流建议开启；"
+                    "关闭则下一次搜索稍快。"),
+            ],
+            outputs=[
+                io.Mask.Output("mask", tooltip="目标所在处为白。每张图一张遮罩。"),
+                io.Image.Output("cut_out", tooltip="除目标外全部透明的图（RGBA）。"),
+                io.Int.Output("found", tooltip="第一张图里命中了几处。"),
+            ],
+        )
 
-    RETURN_TYPES = ("MASK", "IMAGE", "INT")
-    RETURN_NAMES = ("mask", "cut_out", "found")
-    OUTPUT_TOOLTIPS = (
-        "目标所在处为白。每张图一张遮罩。",
-        "除目标外全部透明的图（RGBA）。",
-        "第一张图里命中了几处。",
-    )
-    FUNCTION = "execute"
-
-    def __init__(self):
-        # Per instance, so two of these in one graph never overwrite each
-        # other's preview file.
-        self._prefix = f"qg_mask_by_name_{uuid.uuid4().hex[:6]}"
+    @classmethod
+    def execute(cls, image, checkpoint, name, several, grow, soften, if_nothing,
+                preview=True, drop_small=True, small_size=SMALL_RATIO * 100.0,
+                threshold=SURENESS, fill_holes=False, free_vram=False):
+        # 原实现返回 V1 的 {"ui": {...}, "result": (...)}，用官方 from_dict 拆。
+        return io.NodeOutput.from_dict(cls()._execute_impl(
+            image, checkpoint, name, several, grow, soften, if_nothing,
+            preview, drop_small, small_size, threshold, fill_holes, free_vram))
 
     def _detect(self, model, clip, image, name, threshold):
         """Every match in every picture: (N x H x W masks, matches per picture,
@@ -440,7 +375,7 @@ class QGMaskByName:
         )
         return masks, counts, scores
 
-    def execute(
+    def _execute_impl(
         self, image, checkpoint, name, several, grow, soften, if_nothing,
         preview=True, drop_small=True, small_size=SMALL_RATIO * 100.0,
         threshold=SURENESS, fill_holes=False, free_vram=False,
@@ -476,7 +411,7 @@ class QGMaskByName:
         result = (mask, cut_out(image, mask), found)
         ui = {}
         if preview:
-            ui = _save_preview(tint_preview(image, mask), self._prefix)
+            ui = _save_preview(tint_preview(image, mask), _PREVIEW_PREFIX)
         return {"ui": ui, "result": result}
 
 

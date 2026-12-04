@@ -762,11 +762,11 @@ def call_api(url: str, key: str, model: str, messages: list, meta=None) -> str:
 def translate(
     text: str,
     provider: str,
-    api_url: str,
-    model: str,
-    api_key: str,
-    from_lang: str,
-    to_lang: str,
+    api_url: str = "",
+    model: str = "",
+    api_key: str = "",
+    from_lang: str = "auto",
+    to_lang: str = "english",
     rule_text: str = "",
 ) -> str:
     """The whole path: resolve settings, cache, call, answer.

@@ -37,8 +37,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from comfy_api.latest import io  # V3 节点形态；V1 兼容视图由基类提供
+
 from . import prompt_rules as _rules
 from . import translate_core as _translate
+from . import qg_api_service as _API
 
 BAIDU = "百度翻译"
 BAIDU_LLM = "百度翻译（大模型）"
@@ -219,12 +222,7 @@ def detect_language(text: str) -> str:
 # 百度翻译
 # --------------------------------------------------------------------------
 
-class BaiduError(RuntimeError):
-    """带错误码的百度异常，用来判断值不值得回落或重试。"""
-
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = str(code)
+BaiduError = _API.BaiduError
 
 
 def _describe(code: str, message) -> str:
@@ -283,128 +281,6 @@ def _split_text(text: str, limit_chars: int) -> list:
     return chunks or [""]
 
 
-_last_call = 0.0
-
-
-def _throttle() -> None:
-    """按 QPS=1 限速。未认证账号两段连着发，第二段必被 54003 挡回来。"""
-    global _last_call
-    wait = QPS_GAP - (time.time() - _last_call)
-    if wait > 0:
-        time.sleep(wait)
-    _last_call = time.time()
-
-
-def _baidu_request(url: str, body: bytes, headers: dict, label: str) -> dict:
-    """发一次请求并解析 JSON；限流与系统错误自动退避重试。
-
-    重试只对「再来一次可能成功」的码做（限流、超时、服务端错误）。
-    签名错、余额不足、内容风险这些重试多少次都一样，直接抛。
-    """
-    last = ""
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        _throttle()
-        try:
-            request = urllib.request.Request(
-                url, data=body, headers=headers, method="POST")
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as error:
-            detail = ""
-            try:
-                detail = _translate.redact_secrets(
-                    error.read().decode("utf-8", "replace")[:200])
-            except Exception:  # noqa: BLE001 - 错误正文是尽力而为
-                pass
-            last = f"HTTP {error.code} {detail}".strip()
-            if 500 <= error.code < 600 and attempt < MAX_ATTEMPTS:
-                time.sleep(attempt)
-                continue
-            raise BaiduError(str(error.code), f"{label}返回 {last}") from error
-        except OSError as error:  # 含 URLError / TimeoutError
-            last = str(error)
-            if attempt < MAX_ATTEMPTS:
-                time.sleep(attempt)
-                continue
-            raise BaiduError("network", f"{label}网络请求失败：{error}") from error
-        except json.JSONDecodeError as error:
-            raise BaiduError("json", f"{label}返回的不是 JSON：{error}") from error
-
-        code = _error_code(payload)
-        if code is None:
-            return payload
-        last = code
-        if code in RETRY_CODES and attempt < MAX_ATTEMPTS:
-            # 54005 官方建议等 3 秒，其余按次数递增
-            time.sleep(3 if code == "54005" else attempt)
-            continue
-        raise BaiduError(code, _describe(code, payload.get("error_msg")))
-    raise BaiduError("retry", f"{label}重试 {MAX_ATTEMPTS} 次仍失败：{last}")
-
-
-def _rows_to_text(payload: dict) -> str:
-    """把 trans_result 数组拼回文本。
-
-    百度按换行切段返回，所以这里用换行拼；大模型接口个别返回会把结果
-    包在 data 里，一并兼容。
-    """
-    rows = payload.get("trans_result")
-    if not rows and isinstance(payload.get("data"), dict):
-        rows = payload["data"].get("trans_result")
-    return "\n".join(str(row.get("dst") or "") for row in (rows or []))
-
-
-def _baidu_call(text: str, source: str, target: str,
-                appid: str, key: str) -> str:
-    """通用文本翻译接口，一次请求。"""
-    salt = str(int(time.time() * 1000))
-    sign = hashlib.md5(
-        (appid + text + salt + key).encode("utf-8")).hexdigest()
-    body = urllib.parse.urlencode({
-        "q": text,
-        "from": BAIDU_LANG.get(source, "auto"),
-        "to": BAIDU_LANG[target],
-        "appid": appid,
-        "salt": salt,
-        "sign": sign,
-    }).encode("utf-8")
-    payload = _baidu_request(
-        BAIDU_URL, body,
-        {"Content-Type": "application/x-www-form-urlencoded"}, "百度翻译")
-    return _rows_to_text(payload)
-
-
-def _baidu_llm_call(text: str, source: str, target: str,
-                    appid: str, key: str, reference: str = "") -> str:
-    """大模型文本翻译接口，一次请求。
-
-    ``reference`` 是给模型的风格指令，取自规则管理器的「翻译规则」；
-    规则被清空时用内置那段兜底。
-
-    注意 ``salt`` 必须是**数字**：这个接口按 protobuf 解包，字段类型是
-    uint64，传字符串会直接报
-    ``aitext.AITextRequest.Salt: readUint64: unexpected character``。
-    通用接口（form 表单）那边恰恰相反，salt 只能传字符串——两个接口不通用。
-    """
-    salt = str(int(time.time() * 1000))
-    sign = hashlib.md5(
-        (appid + text + salt + key).encode("utf-8")).hexdigest()
-    body = json.dumps({
-        "appid": appid,
-        "q": text,
-        "from": BAIDU_LANG.get(source, "auto"),
-        "to": BAIDU_LANG[target],
-        "model_type": "llm",
-        "reference": str(reference or "").strip() or BAIDU_PROMPT_REFERENCE,
-        "salt": int(salt),
-        "sign": sign,
-    }, ensure_ascii=False).encode("utf-8")
-    payload = _baidu_request(
-        BAIDU_LLM_URL, body,
-        {"Content-Type": "application/json"}, "百度大模型翻译")
-    return _rows_to_text(payload)
-
-
 def _run_chunked(text: str, limit_chars: int, call) -> str:
     """分段翻译再拼回来。
 
@@ -439,12 +315,13 @@ def _require_credentials() -> tuple:
 
 def translate_baidu(text: str, source: str, target: str) -> str:
     """整段走通用翻译接口，超长自动分段。"""
-    appid, key = _require_credentials()
+    appid, secret = _require_credentials()
     if target not in BAIDU_LANG:
         raise ValueError(f"百度翻译不支持目标语言 {target}")
     return _run_chunked(
         text, BAIDU_CHUNK,
-        lambda chunk: _baidu_call(chunk, source, target, appid, key))
+        lambda chunk: _API.baidu_call(
+            chunk, source, target, appid, secret, BAIDU_URL, QPS_GAP))
 
 
 def translate_baidu_llm(text: str, source: str, target: str) -> str:
@@ -453,14 +330,16 @@ def translate_baidu_llm(text: str, source: str, target: str) -> str:
     这个接口要在控制台单独开通。没开通时自动回落到通用翻译——不能让
     一句「服务未开通」把整条工作流卡住。
     """
-    appid, key = _require_credentials()
+    appid, secret = _require_credentials()
     if target not in BAIDU_LANG:
         raise ValueError(f"百度翻译不支持目标语言 {target}")
     try:
         reference = _rules.translate_rule_text()
         return _run_chunked(
             text, BAIDU_LLM_CHUNK,
-            lambda chunk: _baidu_llm_call(chunk, source, target, appid, key, reference))
+            lambda chunk: _API.baidu_llm_call(
+                chunk, source, target, appid, secret, reference,
+                BAIDU_LLM_URL, QPS_GAP))
     except BaiduError as error:
         if error.code not in LLM_FALLBACK_CODES:
             raise
@@ -474,33 +353,15 @@ def translate_baidu_llm(text: str, source: str, target: str) -> str:
 # --------------------------------------------------------------------------
 
 def release_ollama_model(service: str) -> None:
-    """把本地 Ollama 上跑完的模型请出显存；云端服务或不支持时安静跳过。"""
-    entry = _translate.resolve_provider(service)
-    parsed = urllib.parse.urlparse(entry.get("api_url") or "")
-    host = (parsed.hostname or "").lower()
-    if host not in ("127.0.0.1", "localhost", "::1"):
-        return
-    model = str(entry.get("model") or "")
-    if not model:
-        return
-    base = f"{parsed.scheme or 'http'}://{parsed.hostname}:{parsed.port or 11434}"
-    body = json.dumps({"model": model, "keep_alive": 0}).encode("utf-8")
-    request = urllib.request.Request(
-        base + "/api/generate", data=body,
-        headers={"Content-Type": "application/json"}, method="POST")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    try:
-        with opener.open(request, timeout=15):
-            pass
-    except Exception as error:  # noqa: BLE001 - 卸载失败不该影响翻译结果
-        print(f"[QG-PromptTranslate] 释放 Ollama 模型失败（不影响结果）：{error}")
+    """兼容旧调用名：本地模型释放已移到服务层。"""
+    _API.release_local_service(service)
 
 
 # --------------------------------------------------------------------------
 # 节点
 # --------------------------------------------------------------------------
 
-class QGPromptTranslate:
+class QGPromptTranslate(io.ComfyNode):
     """原文 → 目标语言的提示词。"""
 
     CATEGORY = "QG 工具"
@@ -511,81 +372,35 @@ class QGPromptTranslate:
     ]
 
     @classmethod
-    def INPUT_TYPES(cls):
-        services = service_choices()
-        return {
-            "required": {
-                "source_text": (
-                    "STRING",
-                    {
-                        "forceInput": True,
-                        "tooltip": (
-                            "要翻译的原文，从左边接进来，节点上不显示输入框。"
-                            "内容为空时原样输出空串，不会发起请求。"
-                        ),
-                    },
-                ),
-                "target_language": (
-                    list(TARGETS),
-                    {
-                        "default": "English",
-                        "tooltip": (
-                            "翻译成什么语言。默认 English——SAM 3、CLIP 这类"
-                            "检测与编码模型只认英文。原文已经是目标语言时"
-                            "直接跳过，不花一次请求。"
-                        ),
-                    },
-                ),
-                "translate_service": (
-                    services,
-                    {
-                        "default": default_service(),
-                        "tooltip": (
-                            "用哪条通道翻译。「百度翻译」填一对 appid 与密钥"
-                            "就能用（未认证账号 5 万字符/月）；「百度翻译"
-                            "（大模型）」翻提示词更准，会按逗号短语结构输出、"
-                            "保留括号权重与 LoRA 标签，但要在控制台单独开通，"
-                            "没开通时自动回落到普通百度翻译。其余条目是设置"
-                            "面板里配好的 OpenAI 兼容服务商。"
-                        ),
-                    },
-                ),
-                "auto_unload": (
-                    "BOOLEAN",
-                    {
-                        "default": True,
-                        "label_on": "Enable",
-                        "label_off": "Disable",
-                        "tooltip": (
-                            "翻译完立刻把本地 Ollama 的模型请出显存，给后面的"
-                            "采样器腾地方。云端服务商忽略这个开关。"
-                        ),
-                    },
-                ),
-                "seed": (
-                    "INT",
-                    {
-                        "default": 0,
-                        "min": 0,
-                        "max": 0xffffffffffffffff,
-                        "control_after_generate": True,
-                        "tooltip": (
-                            "不影响翻译结果。作用只是让节点重新执行一次"
-                            "（对措辞不满意时换个种子重翻），已有缓存仍会复用，"
-                            "不会重复扣费。"
-                        ),
-                    },
-                ),
-            },
-        }
-
-    RETURN_TYPES = ("STRING",)
-    RETURN_NAMES = ("translated_text",)
-    OUTPUT_TOOLTIPS = ("译好的提示词；失败时是原文。",)
-    FUNCTION = "execute"
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_PromptTranslate",
+            category=cls.CATEGORY,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.String.Input("source_text", force_input=True, tooltip=(
+                    "要翻译的原文，从左边接进来，节点上不显示输入框。"
+                    "内容为空时原样输出空串，不会发起请求。")),
+                io.Combo.Input("target_language", options=list(TARGETS), default="English", tooltip=(
+                    "翻译成什么语言。默认 English——SAM 3、CLIP 这类检测与编码模型只认英文。"
+                    "原文已经是目标语言时直接跳过，不花一次请求。")),
+                io.Combo.Input("translate_service", options=service_choices(), default=default_service(), tooltip=(
+                    "用哪条通道翻译。「百度翻译」填一对 appid 与密钥就能用（未认证账号 5 万字符/月）；"
+                    "「百度翻译（大模型）」翻提示词更准，会按逗号短语结构输出、保留括号权重与 LoRA 标签，"
+                    "但要在控制台单独开通，没开通时自动回落到普通百度翻译。其余条目是设置面板里配好的 "
+                    "OpenAI 兼容服务商。")),
+                io.Boolean.Input("auto_unload", default=True, label_on="Enable", label_off="Disable", tooltip=(
+                    "翻译完立刻把本地 Ollama 的模型请出显存，给后面的采样器腾地方。云端服务商忽略这个开关。")),
+                io.Int.Input("seed", default=0, min=0, max=0xffffffffffffffff,
+                             control_after_generate=True, tooltip=(
+                    "不影响翻译结果。作用只是让节点重新执行一次（对措辞不满意时换个种子重翻），"
+                    "已有缓存仍会复用，不会重复扣费。")),
+            ],
+            outputs=[io.String.Output("translated_text", tooltip="译好的提示词；失败时是原文。")],
+        )
 
     @classmethod
-    def VALIDATE_INPUTS(cls, translate_service=""):
+    def validate_inputs(cls, translate_service=""):
         """只接管 ``translate_service`` 一项，其余输入照常走默认校验。
 
         下拉里现在不列视觉专用模型（``glm-4.5v`` 这类），而老工作流、或者
@@ -597,8 +412,8 @@ class QGPromptTranslate:
         return True
 
     @classmethod
-    def IS_CHANGED(cls, source_text="", target_language="", translate_service="",
-                   auto_unload=True, seed=0, **_kwargs):
+    def fingerprint_inputs(cls, source_text="", target_language="", translate_service="",
+                           auto_unload=True, seed=0, **_kwargs):
         """输入或种子变了才重跑；不然 ComfyUI 直接复用上次结果。
 
         用 md5 而不是内置 ``hash()``：字符串 hash 每次进程启动都带随机盐，
@@ -616,8 +431,14 @@ class QGPromptTranslate:
         ])
         return hashlib.md5(blob.encode("utf-8")).hexdigest()
 
-    def execute(self, source_text, target_language, translate_service,
+    @classmethod
+    def execute(cls, source_text, target_language, translate_service,
                 auto_unload=True, seed=0):
+        return io.NodeOutput(*cls()._execute_impl(
+            source_text, target_language, translate_service, auto_unload, seed))
+
+    def _execute_impl(self, source_text, target_language, translate_service,
+                      auto_unload=True, seed=0):
         text = str(source_text or "")
         if not text.strip():
             return ("",)

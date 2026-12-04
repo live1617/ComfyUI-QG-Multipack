@@ -333,12 +333,22 @@ dropdowns never read it. See the Noto Sans SC entry below for the
 open-licensed font that *is* bundled; user fonts may still be dropped into
 `ComfyUI/models/fonts/`.
 
+**Moved out — `QG_H3TiledUpscale` is no longer part of this pack.** As of
+v2.25.0 the MiniMax H3 tiled upscale node — together with its three internal
+nodes `QG_H3TileEncode` / `QG_H3TileSample` / `QG_H3TileFinish` — lives in the
+separate plugin **ComfyUI-QG-Tiled**. The GPL-3.0 §5 attribution for that port
+(node shape follows Goohaitools "Minimax H3 图像高清修复 分块"; the twelve
+algorithmic helpers are a line-for-line port at **85.93%** (226/263 lines),
+plus the four upstream defects fixed on import) now ships in that plugin's
+`SOURCE-NOTES.md` and `THIRD-PARTY-NOTICES.md`. Neither plugin redistributes
+any Goohaitools source file; both are GPL-3.0.
+
 - Reference plugin: Goohaitools-comfyui (installed locally, not redistributed)
 - License: GPL-3.0 — the same license as this pack's own `LICENSE`
 - Most of this entry records a *functional reference*, not copied code;
   the exceptions are the Qwen Image 2.1 encode/restore pair and the
-  Qwen image 2.1 prompt optimizer described at the top, which are
-  GPL-compliant line-for-line ports with attribution.
+  Qwen image 2.1 prompt optimizer described above, which are GPL-compliant
+  line-for-line ports with attribution.
 
 
 ## ComfyUI_essentials — functional reference only (no code copied)
@@ -520,3 +530,22 @@ Two matting weights are redistributed **unmodified** with this pack at
   included them because the packaging script's exclude list did not
   mirror `.gitignore`; the script now excludes the whole top-level
   `fonts/` directory and asserts that no such file enters an archive.
+
+## ComfyUI-BEN3-V3 (user-owned) — BEN3 Remove Background (MIT)
+
+`QG_BEN3RemoveBackground` / `QG_BEN3UnloadModels` were merged from the user's
+own plugin `ComfyUI-BEN3-V3` v1.0.0 (built 2026-12-03). Its `ben3_runtime.py`
+is the user's code, distributed under the MIT license reproduced verbatim in
+`LICENSE-BEN3-MIT.txt`. The runtime's own header credits
+`yebisu0529-ship-it/ComfyUI-BEN3` (community inference implementation) and
+`PramaLLC/BEN3` (model and weights); the segmentation architecture derives from
+S3OD (MIT) and Intel ISL DPT (MIT), and the DINOv3 encoder weights are governed
+by Meta's DINOv3 License, reproduced verbatim in `DINOV3-LICENSE.md`.
+
+Code kept from the user's plugin: the full inference runtime (`ben3_runtime.py`,
+model definition, precision policy, background compositing, chunked inference)
+and the model discovery / LRU cache logic. Two defensive changes were added on
+merge: `torch.nan_to_num` on masks and outputs, and an empty-batch short circuit.
+The node layer was rewritten from ComfyUI V3 `io.ComfyNode` to this pack's V1
+style and its IDs were prefixed with `QG_`, so it is not a verbatim copy of the
+user's `nodes.py`. Full MIT text: `LICENSE-BEN3-MIT.txt`.

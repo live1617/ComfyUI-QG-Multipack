@@ -14,6 +14,8 @@ import numpy as np
 import torch
 from PIL import Image
 
+from comfy_api.latest import io
+
 from ._watermark_helpers import tiled_watermark
 from .photo_sheet_node import DEFAULT_FONT, font_choices, load_font
 from .id_photo_crop_node import parse_color
@@ -44,50 +46,46 @@ def _to_pil(frame_rgb):
     return Image.fromarray(arr, "RGB")
 
 
-class QGWatermark:
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "image": ("IMAGE",),
-                "text": ("STRING", {
-                    "default": "仅供办理业务使用",
-                    "multiline": True,
-                    "tooltip": "水印文字。多行也行，会当成一段文本整体旋转。",
-                }),
-                "font": (font_choices(), {
-                    "default": _default_font(),
-                    "tooltip": "默认已指向随包的 Noto Sans SC（SIL OFL 1.1，"
-                               "含中文字形）；内置位图字体只有英文字形。",
-                }),
-                "size": ("INT", {
-                    "default": 48, "min": 6, "max": 600, "step": 1,
-                    "tooltip": "字号，像素。450 dpi 的 A4 上 48 大约 2.7 mm 高。",
-                }),
-                "color": ("STRING", {
-                    "default": "#808080",
-                    "tooltip": "水印颜色。支持 #RRGGBB、gray、128,128,128。",
-                }),
-                "opacity": ("INT", {
-                    "default": 50, "min": 1, "max": 100, "step": 1,
-                    "tooltip": "不透明度，百分比。50 是常见的浅灰效果。",
-                }),
-                "spacing": ("INT", {
-                    "default": 150, "min": 0, "max": 2000, "step": 10,
-                    "tooltip": "水印单元之间的空白，像素。调小会更密。",
-                }),
-                "angle": ("INT", {
-                    "default": 45, "min": -90, "max": 90, "step": 1,
-                    "tooltip": "旋转角度。45 是斜向铺开，0 是横平竖直。",
-                }),
-            },
-        }
-
-    RETURN_TYPES = ("IMAGE",)
-    FUNCTION = "execute"
+class QGWatermark(io.ComfyNode):
     CATEGORY = "QG 工具"
 
-    def execute(self, image, text, font, size, color, opacity, spacing, angle):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_Watermark",
+            display_name="QG 斜向水印",
+            category=cls.CATEGORY,
+            inputs=[
+                io.Image.Input("image"),
+                io.String.Input("text", default="仅供办理业务使用", multiline=True,
+                    tooltip="水印文字。多行也行，会当成一段文本整体旋转。"),
+                io.Combo.Input("font", options=font_choices(),
+                    default=_default_font(), tooltip=
+                    "默认已指向随包的 Noto Sans SC（SIL OFL 1.1，"
+                    "含中文字形）；内置位图字体只有英文字形。"),
+                io.Int.Input("size", default=48, min=6, max=600, step=1,
+                    tooltip="字号，像素。450 dpi 的 A4 上 48 大约 2.7 mm 高。"),
+                io.String.Input("color", default="#808080",
+                    tooltip="水印颜色。支持 #RRGGBB、gray、128,128,128。"),
+                io.Int.Input("opacity", default=50, min=1, max=100, step=1,
+                    tooltip="不透明度，百分比。50 是常见的浅灰效果。"),
+                io.Int.Input("spacing", default=150, min=0, max=2000, step=10,
+                    tooltip="水印单元之间的空白，像素。调小会更密。"),
+                io.Int.Input("angle", default=45, min=-90, max=90, step=1,
+                    tooltip="旋转角度。45 是斜向铺开，0 是横平竖直。"),
+            ],
+            # 原 V1 不写 RETURN_NAMES（空输出名），V3 表达不出来，
+            # 由契约层 _output_names 统一按输出类型名回落（真机本来也显示 IMAGE）。
+            outputs=[io.Image.Output()],
+        )
+
+    @classmethod
+    def execute(cls, image, text, font, size, color, opacity, spacing, angle):
+        return io.NodeOutput(*cls().watermark(
+            image, text, font, size, color, opacity, spacing, angle))
+
+    def watermark(self, image, text, font, size, color, opacity, spacing,
+                  angle):
         color_rgb = parse_color(color, "Watermark color")
 
         wanted = font

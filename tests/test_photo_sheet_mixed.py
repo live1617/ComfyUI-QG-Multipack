@@ -3,6 +3,11 @@
 
 规格对照走 tests/ref_helper.py（GPL 参考源码只读）。运行前需设置
 ``QG_GOOHAI_REF_ROOT``；参考缺失时按项目纪律 exit=2，绝不静默 SKIP。
+
+V3 适配（批 3-F）：本文件 AST 解析上游 GPL 参考源码的版式声明（对 V3
+无感），但第 5 节还直接读本包节点的 V1 声明；这部分已切到统一契约层
+tests/qg_v3_contract.py（inputs_v1 / outputs_of / as_v1）。见
+test_v3_ast_sentinel 台账 declaration 层。
 """
 import ast
 import importlib.util
@@ -17,6 +22,7 @@ from PIL import Image
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from ref_helper import require_ref  # noqa: E402
+import qg_v3_contract  # noqa: E402
 
 PKG = HERE.parent
 spec = importlib.util.spec_from_file_location(
@@ -128,7 +134,8 @@ try:
     M.layout_plan("_test_oversize", 300, False)
     check("改进：关闭 fit 时明确报错", False, "未抛异常")
 except ValueError as err:
-    check("改进：关闭 fit 时明确报错且带像素数", "px needed" in str(err), str(err))
+    check("改进：关闭 fit 时明确报错且带像素数",
+          "版式放不进相纸" in str(err) and "像素" in str(err), str(err))
 del M.LAYOUT_BY_KEY["_test_oversize"]
 
 # ---------- 3. 颜色 / 渲染 ----------
@@ -185,17 +192,21 @@ single = node.execute(frame((220, 20, 30)), "small1_14", 300, 0, "#000000",
 check("执行：3D 单帧输入也能出图", single[0].shape[0] == 1 and single[2] == 14)
 
 # ---------- 5. 契约 / 词表 ----------
-it = M.QGPhotoSheetMixed.INPUT_TYPES()["required"]
+_cls = M.QGPhotoSheetMixed
+it = qg_v3_contract.inputs_v1(_cls)["required"]
+_types, _names, _is_list = qg_v3_contract.outputs_of(_cls)
 check("契约：9 个控件", len(it) == 9, list(it))
 check("契约：layout 下拉 13 项且默认在列表中",
       len(it["layout"][0]) == 13 and it["layout"][1]["default"] in it["layout"][0])
 check("契约：RETURN_TYPES / FUNCTION / CATEGORY",
-      M.QGPhotoSheetMixed.RETURN_TYPES == ("IMAGE", "STRING", "INT")
-      and M.QGPhotoSheetMixed.FUNCTION == "execute"
-      and M.QGPhotoSheetMixed.CATEGORY == "QG 工具")
+      _types == ("IMAGE", "STRING", "INT")
+      and callable(getattr(_cls, "execute", None))
+      and _cls.CATEGORY == "QG 工具", str(_types))
+check("契约：输出名 sheet/layout_name/total",
+      _names == ("sheet", "layout_name", "total"), str(_names))
 check("契约：注册 key 唯一", list(M.NODE_CLASS_MAPPINGS) == ["QG_PhotoSheetMixed"])
 check("契约：后端 DESCRIPTION 为英文",
-      M.QGPhotoSheetMixed.DESCRIPTION.isascii())
+      _cls.DESCRIPTION.isascii())
 check("契约：字体下拉首项是随包 OFL 字体，其余均为真实字体文件",
       it["font"][0][0] == "<default>"
       and it["font"][0][1] == "NotoSansSC-VF.ttf"

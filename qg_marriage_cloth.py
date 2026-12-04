@@ -35,6 +35,8 @@ import numpy as np
 import torch
 from PIL import Image, ImageColor, ImageOps
 
+from comfy_api.latest import io
+
 try:
     from server import PromptServer
     from aiohttp import web
@@ -52,6 +54,20 @@ FLAT_COLOR_DEFAULT = "#6c1e27"
 TARGET_W_DEFAULT = 1024
 TARGET_H_DEFAULT = 512
 RESIZE_MODES = ["fit_pad", "stretch", "original"]
+
+
+class _CustomHidden:
+    """V3 的 io.Hidden 枚举只列了 ComfyUI 内建 hidden 变量；本节点的
+    ``cloth_name`` 是前端面板写入的自定义 hidden widget，枚举里没有。
+    V3 的 ``get_v1_info`` 只按 ``hidden.name`` / ``hidden.value`` 生成 V1
+    视图，因此给一个带这两个属性的轻量对象即可把自定义 hidden 声明出来；
+    真机上前端写入的值靠 ``accept_all_inputs=True`` 收进 execute。"""
+    def __init__(self, name, value):
+        self.name = name
+        self.value = value
+
+
+_CLOTH_NAME_HIDDEN = _CustomHidden("cloth_name", "STRING")
 
 # 扫描缓存：key 是多根目录签名，素材变动自动失效
 _SCAN_CACHE = {"key": None, "items": []}
@@ -243,13 +259,10 @@ def pick_by_name(name, items):
     return None
 
 
-class QGMarriageCloth:
+class QGMarriageCloth(io.ComfyNode):
     """结婚登记照服装：序号或文件名指定一张参考图，输出 IMAGE。"""
 
     CATEGORY = "QG 工具"
-    RETURN_TYPES = ("IMAGE",)
-    RETURN_NAMES = ("image",)
-    FUNCTION = "execute"
     DESCRIPTION = (
         "Wedding registration outfit reference: pick one garment photo (index 1..N, "
         "0 = plain colour) and output it as an IMAGE for image-to-image. "
@@ -260,41 +273,51 @@ class QGMarriageCloth:
     SEARCH_ALIASES = ["marriage", "结婚登记照", "服装", "wedding", "cloth"]
 
     @classmethod
-    def INPUT_TYPES(cls):
-        count = len(scan_clothes())
-        return {
-            "required": {
-                "image_index": ("INT", {
-                    "default": 1, "min": 0, "max": 999, "step": 1,
-                    "display": "number",
-                    "tooltip": "1..N 按扫描顺序取一张照片，0 输出纯色板。上限 N 显示在节点面板上。",
-                }),
-                "resize_mode": (list(RESIZE_MODES), {
-                    "default": "fit_pad",
-                    "tooltip": "fit_pad：保持比例，其余补边。stretch：拉满画框（可能变形）。ori"
-                               "ginal：完全不缩放。",
-                }),
-                "target_width": ("INT", {
-                    "default": TARGET_W_DEFAULT, "min": 64, "max": 8192, "step": 8,
-                    "tooltip": "输出宽度（像素，original 模式忽略）。",
-                }),
-                "target_height": ("INT", {
-                    "default": TARGET_H_DEFAULT, "min": 64, "max": 8192, "step": 8,
-                    "tooltip": "输出高度（像素，original 模式忽略）。",
-                }),
-                "pad_color": ("STRING", {
-                    "default": FLAT_COLOR_DEFAULT,
-                    "tooltip": "纯色板和 fit_pad 补边用的颜色。支持 #RRGGBB、#ABC 或颜色名"
-                               "。",
-                }),
-            },
-            "hidden": {
-                "cloth_name": "STRING",
-                "unique_id": "UNIQUE_ID",
-            },
-        }
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_MarriageCloth",
+            display_name="QG 结婚登记照服装",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            inputs=[
+                # V1 的 display:"number" 对应 V3 的 display_mode=NumberDisplay.number。
+                io.Int.Input("image_index", default=1, min=0, max=999, step=1,
+                    display_mode=io.NumberDisplay.number,
+                    tooltip="1..N 按扫描顺序取一张照片，0 输出纯色板。上限 N 显示在节点面板上。"),
+                io.Combo.Input("resize_mode", options=RESIZE_MODES,
+                    default="fit_pad",
+                    tooltip="fit_pad：保持比例，其余补边。stretch：拉满画框（可能变形）。ori"
+                            "ginal：完全不缩放。"),
+                io.Int.Input("target_width", default=TARGET_W_DEFAULT,
+                    min=64, max=8192, step=8,
+                    tooltip="输出宽度（像素，original 模式忽略）。"),
+                io.Int.Input("target_height", default=TARGET_H_DEFAULT,
+                    min=64, max=8192, step=8,
+                    tooltip="输出高度（像素，original 模式忽略）。"),
+                io.String.Input("pad_color", default=FLAT_COLOR_DEFAULT,
+                    tooltip="纯色板和 fit_pad 补边用的颜色。支持 #RRGGBB、#ABC 或颜色名"
+                            "。"),
+            ],
+            outputs=[io.Image.Output("image")],
+            hidden=[_CLOTH_NAME_HIDDEN, io.Hidden.unique_id],
+            # 前端用 addWidget("text","cloth_name") 写入的自定义 hidden，
+            # 不在 schema 的 required/optional 里；开此开关才能收进 execute。
+            accept_all_inputs=True,
+        )
 
-    def execute(self, image_index=1, resize_mode="fit_pad",
+    @classmethod
+    def execute(cls, image_index=1, resize_mode="fit_pad",
+                target_width=TARGET_W_DEFAULT, target_height=TARGET_H_DEFAULT,
+                pad_color=FLAT_COLOR_DEFAULT, **kwargs):
+        # cloth_name 来自前端 widget（accept_all_inputs 收进来），
+        # unique_id 由 V3 基类注入到 cls.hidden。
+        cloth_name = kwargs.pop("cloth_name", "")
+        unique_id = getattr(getattr(cls, "hidden", None), "unique_id", None)
+        return io.NodeOutput(*cls()._execute_impl(
+            image_index, resize_mode, target_width, target_height,
+            pad_color, cloth_name, unique_id))
+
+    def _execute_impl(self, image_index=1, resize_mode="fit_pad",
                 target_width=TARGET_W_DEFAULT, target_height=TARGET_H_DEFAULT,
                 pad_color=FLAT_COLOR_DEFAULT, cloth_name="", unique_id=None):
         items = scan_clothes()

@@ -25,6 +25,8 @@ import numpy as np
 import torch
 from PIL import Image
 
+from comfy_api.latest import io
+
 import comfy.model_management as mm
 
 try:  # 本包内部复用：粗分割走 QG_BiRefNet 的单例运行器与权重缓存
@@ -304,19 +306,12 @@ def guided_alpha(image_pil, mask_pil, detail_range):
 # --------------------------------------------------------------------------
 # 节点
 # --------------------------------------------------------------------------
-class QGRemoveBackgroundV2:
+class QGRemoveBackgroundV2(io.ComfyNode):
     DESCRIPTION = (
         "Remove background with BiRefNet coarse segmentation and five optional "
         "detail matting methods, output RGBA premultiplied image and mask."
     )
     CATEGORY = "QG 工具"
-    FUNCTION = "run"
-    RETURN_TYPES = ("IMAGE", "MASK")
-    RETURN_NAMES = ("IMAGE", "MASK")
-    OUTPUT_TOOLTIPS = (
-        "去掉背景后的 RGBA 图像；alpha 来自精修后的遮罩，原图颜色保持不变。",
-        "单通道遮罩，白色为前景、黑色为背景，灰色是半透明边缘。",
-    )
     SEARCH_ALIASES = [
         "remove background", "background removal", "rmbg", "matting",
         "vitmatte", "pymatting", "guided filter", "抠图", "去背景", "去背",
@@ -324,39 +319,61 @@ class QGRemoveBackgroundV2:
     ]
 
     @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "image": ("IMAGE", {
-                    "tooltip": "要移除背景的图像。批次逐帧处理，输出与输入同尺寸。"}),
-                "detail_method": (DETAIL_METHODS, {
-                    "tooltip": "边缘细节精修方法。VITMatte 系列最细，需首次下载模型；"
-                               "PyMatting 需 pymatting+pyamg；GuidedFilter 最快、"
-                               "靠 opencv 保持边缘。"}),
-                "detail_erode": ("INT", {"default": 6, "min": 1, "max": 255, "step": 1,
-                    "tooltip": "trimap 腐蚀核尺寸。值越大，确定前景区越收缩、待处理边缘越宽。"}),
-                "detail_dilate": ("INT", {"default": 6, "min": 1, "max": 255, "step": 1,
-                    "tooltip": "trimap 膨胀核尺寸。值越大，待处理边缘越宽，细节保留越多。"}),
-                "black_point": ("FLOAT", {"default": 0.01, "min": 0.01, "max": 0.98,
-                    "step": 0.01, "tooltip": "黑点。低于该透明度判为全透明，可信度过滤用。"}),
-                "white_point": ("FLOAT", {"default": 0.99, "min": 0.02, "max": 0.99,
-                    "step": 0.01, "tooltip": "白点。高于该透明度判为不透明，与黑点一起拉伸 alpha 范围。"}),
-                "process_detail": ("BOOLEAN", {
-                    "default": True, "label_on": "开启", "label_off": "关闭",
-                    "tooltip": "关闭时直接输出粗分割遮罩，不做任何细节精修，也不需要额外依赖。"}),
-                "device": (DEVICES, {
-                    "tooltip": "ViTMatte 推理设备。auto 跟随 ComfyUI 当前设备；"
-                               "选 cuda 但不可用时自动回退 CPU。"}),
-                "max_megapixels": ("FLOAT", {"default": 2.0, "min": 1.0, "max": 999.0,
-                    "step": 0.1, "tooltip": "ViTMatte 推理时的最大像素数（百万像素）。"
-                                            "超出会按比例缩小再处理，完成后放大回原尺寸。"}),
-            },
-            "optional": {
-                "model": (list(_BR.MODEL_CONFIG.keys()) if _BR else [DEFAULT_COARSE_MODEL], {
-                    "tooltip": "粗分割的 BiRefNet 变体。默认 general；portrait 是人像专用。"
-                               "也可用环境变量 QG_REMOVEBG_MODEL 覆盖。"}),
-            },
-        }
+    def define_schema(cls):
+        coarse_models = (list(_BR.MODEL_CONFIG.keys()) if _BR
+                         else [DEFAULT_COARSE_MODEL])
+        return io.Schema(
+            node_id="QG_RemoveBackgroundV2",
+            display_name="QG 移除背景 V2 · 细节精修",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            search_aliases=cls.SEARCH_ALIASES,
+            inputs=[
+                io.Image.Input("image", tooltip=
+                    "要移除背景的图像。批次逐帧处理，输出与输入同尺寸。"),
+                io.Combo.Input("detail_method", options=list(DETAIL_METHODS), tooltip=
+                    "边缘细节精修方法。VITMatte 系列最细，需首次下载模型；"
+                    "PyMatting 需 pymatting+pyamg；GuidedFilter 最快、"
+                    "靠 opencv 保持边缘。"),
+                io.Int.Input("detail_erode", default=6, min=1, max=255, step=1, tooltip=
+                    "trimap 腐蚀核尺寸。值越大，确定前景区越收缩、待处理边缘越宽。"),
+                io.Int.Input("detail_dilate", default=6, min=1, max=255, step=1, tooltip=
+                    "trimap 膨胀核尺寸。值越大，待处理边缘越宽，细节保留越多。"),
+                io.Float.Input("black_point", default=0.01, min=0.01, max=0.98,
+                               step=0.01, tooltip=
+                    "黑点。低于该透明度判为全透明，可信度过滤用。"),
+                io.Float.Input("white_point", default=0.99, min=0.02, max=0.99,
+                               step=0.01, tooltip=
+                    "白点。高于该透明度判为不透明，与黑点一起拉伸 alpha 范围。"),
+                io.Boolean.Input("process_detail", default=True,
+                                 label_on="开启", label_off="关闭", tooltip=
+                    "关闭时直接输出粗分割遮罩，不做任何细节精修，也不需要额外依赖。"),
+                io.Combo.Input("device", options=list(DEVICES), tooltip=
+                    "ViTMatte 推理设备。auto 跟随 ComfyUI 当前设备；"
+                    "选 cuda 但不可用时自动回退 CPU。"),
+                io.Float.Input("max_megapixels", default=2.0, min=1.0, max=999.0,
+                               step=0.1, tooltip=
+                    "ViTMatte 推理时的最大像素数（百万像素）。"
+                    "超出会按比例缩小再处理，完成后放大回原尺寸。"),
+                io.Combo.Input("model", options=coarse_models, optional=True, tooltip=
+                    "粗分割的 BiRefNet 变体。默认 general；portrait 是人像专用。"
+                    "也可用环境变量 QG_REMOVEBG_MODEL 覆盖。"),
+            ],
+            outputs=[
+                io.Image.Output("IMAGE", tooltip=
+                    "去掉背景后的 RGBA 图像；alpha 来自精修后的遮罩，原图颜色保持不变。"),
+                io.Mask.Output("MASK", tooltip=
+                    "单通道遮罩，白色为前景、黑色为背景，灰色是半透明边缘。"),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, image, detail_method, detail_erode, detail_dilate,
+                black_point, white_point, process_detail, device,
+                max_megapixels, model=DEFAULT_COARSE_MODEL):
+        return io.NodeOutput(*cls().run(
+            image, detail_method, detail_erode, detail_dilate, black_point,
+            white_point, process_detail, device, max_megapixels, model))
 
     def run(self, image, detail_method, detail_erode, detail_dilate,
             black_point, white_point, process_detail, device, max_megapixels,

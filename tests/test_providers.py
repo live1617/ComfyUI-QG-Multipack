@@ -32,6 +32,9 @@ def check(label, cond, extra=""):
 
 tmpdir = tempfile.mkdtemp(prefix="qg-prov-")
 mod._config_dir = lambda: tmpdir
+# 临时目录在 C 盘、插件目录在 D 盘：os.replace 跨盘会失败，导致 _config_path
+# 退回插件目录里遗留的 config.json。这里屏蔽 legacy 迁移，保证测试可重复。
+mod._legacy_config_path = lambda: os.path.join(tmpdir, "no-legacy.json")
 mod._config_cache["stamp"] = None
 mod._config_cache["data"] = {}
 CFG = os.path.join(tmpdir, "config.json")

@@ -208,7 +208,8 @@ except Exception as exc:  # noqa: BLE001
 print("=== E. 反推节点空 batch ===")
 try:
     node = ip.QGImageToPrompt()
-    res = node.execute(torch.empty(0, 8, 8, 3), "", False, "", "", "")
+    # execute 是 V3 classmethod，返回 io.NodeOutput；折成 tuple 再比对
+    res = tuple(node.execute(torch.empty(0, 8, 8, 3), "", False, "", "", ""))
     check("空 batch 返回空文本与空列表", res == ("", []), res)
 except Exception as exc:  # noqa: BLE001
     check("空 batch 返回空文本与空列表", False, repr(exc))

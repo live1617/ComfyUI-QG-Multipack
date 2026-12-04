@@ -20,6 +20,8 @@ import numpy as np
 import torch
 from PIL import Image
 
+from comfy_api.latest import io
+
 from ._idcard_helpers import (
     as_bool_mask,
     auto_contrast as _auto_contrast,
@@ -61,86 +63,68 @@ def _flatten_corners(quad):
     return ", ".join("(%.0f,%.0f)" % (p[0], p[1]) for p in quad)
 
 
-class QGIDCardSheet:
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "front_image": ("IMAGE",),
-                "front_mask": ("MASK",),
-                "paper_w": ("FLOAT", {
-                    "default": 21.0, "min": 1.0, "max": 100.0, "step": 0.1,
-                    "tooltip": "纸张宽度，厘米。A4 是 21.0。",
-                }),
-                "paper_h": ("FLOAT", {
-                    "default": 29.7, "min": 1.0, "max": 100.0, "step": 0.1,
-                    "tooltip": "纸张高度，厘米。A4 是 29.7。",
-                }),
-                "dpi": ("INT", {
-                    "default": 450, "min": 72, "max": 1200, "step": 1,
-                    "tooltip": "打印分辨率。印件建议 300 以上，450 是参考实现的口径。",
-                }),
-                "gap": ("FLOAT", {
-                    "default": 1.0, "min": 0.0, "max": 50.0, "step": 0.1,
-                    "tooltip": "正反面之间的间距，厘米。只放一面时忽略。",
-                }),
-                "card_w": ("FLOAT", {
-                    "default": 8.56, "min": 1.0, "max": 30.0, "step": 0.01,
-                    "tooltip": "卡片宽度，厘米。二代身份证 8.56（85.6mm）。",
-                }),
-                "card_h": ("FLOAT", {
-                    "default": 5.4, "min": 1.0, "max": 30.0, "step": 0.01,
-                    "tooltip": "卡片高度，厘米。二代身份证 5.4（54mm）。",
-                }),
-                "corner_pct": ("INT", {
-                    "default": 7, "min": 0, "max": 30, "step": 1,
-                    "tooltip": "圆角半径占短边的百分比。身份证的实际圆角约 6%。0 是直角。",
-                }),
-                "rotate_180": ("BOOLEAN", {
-                    "default": False,
-                    "tooltip": "出来是倒的就连这个。四边形只能看出长边朝哪，"
-                               "分不出正立还是倒立 —— 卡片倒着拍时得人来补这一下。",
-                }),
-                "shadow_offset": ("FLOAT", {
-                    "default": 0.6, "min": 0.0, "max": 10.0, "step": 0.1,
-                    "tooltip": "投影偏移，毫米。0 是不偏移（只留糊边）。",
-                }),
-                "shadow_blur": ("FLOAT", {
-                    "default": 1.2, "min": 0.0, "max": 10.0, "step": 0.1,
-                    "tooltip": "投影模糊半径，毫米。0 是硬边。",
-                }),
-                "shadow_opacity": ("INT", {
-                    "default": 128, "min": 0, "max": 255, "step": 1,
-                    "tooltip": "投影不透明度。0 关掉。",
-                }),
-                "auto_contrast": ("INT", {
-                    "default": 0, "min": 0, "max": 100, "step": 1,
-                    "tooltip": "自动对比度强度，0 关。只在卡片上算，白纸不影响。",
-                }),
-                "auto_tone": ("INT", {
-                    "default": 0, "min": 0, "max": 100, "step": 1,
-                    "tooltip": "灰度世界白平衡强度，0 关。偏黄的扫描件用它。",
-                }),
-                "grayscale": ("BOOLEAN", {
-                    "default": False,
-                    "tooltip": "整张纸转黑白（复印件效果）。",
-                }),
-                "bg_color": ("STRING", {
-                    "default": "#ffffff",
-                    "tooltip": "纸张底色。支持 #RRGGBB、white、255,255,255。",
-                }),
-            },
-            "optional": {
-                "back_image": ("IMAGE",),
-                "back_mask": ("MASK",),
-            },
-        }
-
-    RETURN_TYPES = ("IMAGE",)
-    FUNCTION = "execute"
+class QGIDCardSheet(io.ComfyNode):
     CATEGORY = "QG 工具"
 
-    def execute(self, front_image, front_mask, paper_w, paper_h, dpi, gap,
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_IDCardSheet",
+            display_name="QG 身份证拼版",
+            category=cls.CATEGORY,
+            inputs=[
+                io.Image.Input("front_image"),
+                io.Mask.Input("front_mask"),
+                io.Float.Input("paper_w", default=21.0, min=1.0, max=100.0,
+                    step=0.1, tooltip="纸张宽度，厘米。A4 是 21.0。"),
+                io.Float.Input("paper_h", default=29.7, min=1.0, max=100.0,
+                    step=0.1, tooltip="纸张高度，厘米。A4 是 29.7。"),
+                io.Int.Input("dpi", default=450, min=72, max=1200, step=1,
+                    tooltip="打印分辨率。印件建议 300 以上，450 是参考实现的口径。"),
+                io.Float.Input("gap", default=1.0, min=0.0, max=50.0, step=0.1,
+                    tooltip="正反面之间的间距，厘米。只放一面时忽略。"),
+                io.Float.Input("card_w", default=8.56, min=1.0, max=30.0,
+                    step=0.01, tooltip="卡片宽度，厘米。二代身份证 8.56（85.6mm）。"),
+                io.Float.Input("card_h", default=5.4, min=1.0, max=30.0,
+                    step=0.01, tooltip="卡片高度，厘米。二代身份证 5.4（54mm）。"),
+                io.Int.Input("corner_pct", default=7, min=0, max=30, step=1,
+                    tooltip="圆角半径占短边的百分比。身份证的实际圆角约 6%。0 是直角。"),
+                io.Boolean.Input("rotate_180", default=False,
+                    tooltip="出来是倒的就连这个。四边形只能看出长边朝哪，"
+                            "分不出正立还是倒立 —— 卡片倒着拍时得人来补这一下。"),
+                io.Float.Input("shadow_offset", default=0.6, min=0.0, max=10.0,
+                    step=0.1, tooltip="投影偏移，毫米。0 是不偏移（只留糊边）。"),
+                io.Float.Input("shadow_blur", default=1.2, min=0.0, max=10.0,
+                    step=0.1, tooltip="投影模糊半径，毫米。0 是硬边。"),
+                io.Int.Input("shadow_opacity", default=128, min=0, max=255,
+                    step=1, tooltip="投影不透明度。0 关掉。"),
+                io.Int.Input("auto_contrast", default=0, min=0, max=100, step=1,
+                    tooltip="自动对比度强度，0 关。只在卡片上算，白纸不影响。"),
+                io.Int.Input("auto_tone", default=0, min=0, max=100, step=1,
+                    tooltip="灰度世界白平衡强度，0 关。偏黄的扫描件用它。"),
+                io.Boolean.Input("grayscale", default=False,
+                    tooltip="整张纸转黑白（复印件效果）。"),
+                io.String.Input("bg_color", default="#ffffff",
+                    tooltip="纸张底色。支持 #RRGGBB、white、255,255,255。"),
+                io.Image.Input("back_image", optional=True),
+                io.Mask.Input("back_mask", optional=True),
+            ],
+            # 原 V1 不写 RETURN_NAMES（空输出名），由契约层 _output_names 归一。
+            outputs=[io.Image.Output()],
+        )
+
+    @classmethod
+    def execute(cls, front_image, front_mask, paper_w, paper_h, dpi, gap,
+                card_w, card_h, corner_pct, rotate_180, shadow_offset, shadow_blur,
+                shadow_opacity, auto_contrast, auto_tone, grayscale, bg_color,
+                back_image=None, back_mask=None):
+        return io.NodeOutput(*cls()._execute_impl(
+            front_image, front_mask, paper_w, paper_h, dpi, gap,
+            card_w, card_h, corner_pct, rotate_180, shadow_offset, shadow_blur,
+            shadow_opacity, auto_contrast, auto_tone, grayscale, bg_color,
+            back_image, back_mask))
+
+    def _execute_impl(self, front_image, front_mask, paper_w, paper_h, dpi, gap,
                 card_w, card_h, corner_pct, rotate_180, shadow_offset, shadow_blur,
                 shadow_opacity, auto_contrast, auto_tone, grayscale, bg_color,
                 back_image=None, back_mask=None):

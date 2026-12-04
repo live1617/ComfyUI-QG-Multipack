@@ -23,6 +23,9 @@ PKG = HERE.parent
 COMFY_ROOT = PKG.parent.parent
 sys.path.insert(0, str(PKG))
 sys.path.insert(0, str(COMFY_ROOT))
+sys.path.insert(0, str(HERE))
+
+import qg_v3_contract  # noqa: E402
 
 _np = 0
 _fail = 0
@@ -44,7 +47,7 @@ spec.loader.exec_module(mod)
 
 # ---- 1. 后端契约 ----
 cls = mod.QGRemoveBackgroundV2
-it = cls.INPUT_TYPES()
+it = qg_v3_contract.inputs_v1(cls)
 req, opt = it["required"], it["optional"]
 check("9 个必填控件", len(req) == 9, str(len(req)))
 check("1 个可选控件（粗分割模型）", len(opt) == 1, str(list(opt)))
@@ -62,10 +65,11 @@ check("black_point 默认 0.01", req["black_point"][1]["default"] == 0.01)
 check("white_point 默认 0.99", req["white_point"][1]["default"] == 0.99)
 check("process_detail 默认 True", req["process_detail"][1]["default"] is True)
 check("max_megapixels 默认 2.0", req["max_megapixels"][1]["default"] == 2.0)
-check("输出两路 IMAGE/MASK", cls.RETURN_TYPES == ("IMAGE", "MASK"))
+_types, _names, _is_list = qg_v3_contract.outputs_of(cls)
+check("输出两路 IMAGE/MASK", _types == ("IMAGE", "MASK"), str(_types))
 check("分类 QG 工具", cls.CATEGORY == "QG 工具")
 check("输出说明是中文", all(any("\u4e00" <= c <= "\u9fff" for c in t)
-                         for t in cls.OUTPUT_TOOLTIPS))
+                         for t in qg_v3_contract.as_v1(cls)["output_tooltips"]))
 def _tooltip(cfg):
     return (cfg[1] if isinstance(cfg, tuple) else cfg).get("tooltip", "")
 
@@ -221,15 +225,15 @@ nd = json.loads((PKG / "locales" / "zh" / "nodeDefs.json").read_text(encoding="u
 tr = json.loads((PKG / "translations" / "zh-CN" / "Nodes" /
                  "ComfyUI-QG-Multipack.json").read_text(encoding="utf-8"))
 key = "QG_RemoveBackgroundV2"
-check("nodeDefs 30 节点", len(nd) == 30, str(len(nd)))
-check("translations 30 节点", len(tr) == 30, str(len(tr)))
+check("nodeDefs 32 节点", len(nd) == 32, str(len(nd)))
+check("translations 32 节点", len(tr) == 32, str(len(tr)))
 check("两份词表描述逐字一致", nd[key]["description"] == tr[key]["description"])
 check("词表覆盖全部控件", set(nd[key]["inputs"]) == set(list(req) + list(opt)))
 check("细节方法选项有中文说明", len(nd[key]["inputs"]["detail_method"]["options"]) == 5)
 check("输出名两路", set(tr[key]["outputs"]) == {"IMAGE", "MASK"})
 rd = (PKG / "README.md").read_text(encoding="utf-8")
-check("README 覆盖节点数 30", "覆盖全部 30 个节点" in rd)
-check("README 概括句 30/28", "30 个节点里 28 个" in rd)
+check("README 覆盖节点数 33", "覆盖全部 32 个节点" in rd)
+check("README 概括句 33/31", "32 个节点里 28 个" in rd)
 check("README 登记新节点", key in rd)
 
 print("== 汇总：%d 项，失败 %d ==" % (_np, _fail))

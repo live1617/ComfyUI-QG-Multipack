@@ -18,6 +18,10 @@ import torch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, PKG)
+
+import qg_v3_contract  # noqa: E402
 
 Total = 0
 Failed = 0
@@ -150,20 +154,22 @@ check("非法底色回退白", m.parse_color("not-a-color") == (255, 255, 255))
 # ---------- 三、节点契约 ----------
 print("== 三、节点契约 ==")
 cls = m.QGMultiPhotoSheet
-it = cls.INPUT_TYPES()
+it = qg_v3_contract.inputs_v1(cls)
+_types, _names, _is_list = qg_v3_contract.outputs_of(cls)
 check("类名映射", m.NODE_CLASS_MAPPINGS.get("QG_MultiPhotoSheet") is cls)
 check("显示名", m.NODE_DISPLAY_NAME_MAPPINGS.get("QG_MultiPhotoSheet")
       == "QG 多人证件照拼版")
-check("RETURN_TYPES", cls.RETURN_TYPES == ("IMAGE", "INT", "INT", "INT"),
-      str(cls.RETURN_TYPES))
-check("RETURN_NAMES", cls.RETURN_NAMES == ("sheet", "rows", "cols", "count"))
+check("RETURN_TYPES", _types == ("IMAGE", "INT", "INT", "INT"), str(_types))
+check("RETURN_NAMES", _names == ("sheet", "rows", "cols", "count"))
 check("image 是 IMAGE", it["required"]["image"][0] == "IMAGE")
 check("列数默认 3", it["required"]["cols"][1]["default"] == 3)
 check("fit_to_paper 默认开",
       it["required"]["fit_to_paper"][1]["default"] is True)
 
 # execute 端到端：4 人 → 2×2，输出单帧 IMAGE
-out = cls().execute(torch.stack(frames), 10.0, 10.0, 300, 2, 0.1, 0.1, True)
+# V3 的 execute 是 classmethod、返回 io.NodeOutput（无 len），走统一契约层折成 tuple
+out = qg_v3_contract.run_node(cls, torch.stack(frames), 10.0, 10.0, 300,
+                              2, 0.1, 0.1, True)
 check("execute 输出 4 项", len(out) == 4)
 check("execute 行数=2 列数=2 人数=4", out[1:] == (2, 2, 4), str(out[1:]))
 check("execute 输出 IMAGE 单帧 4 维", out[0].dim() == 4 and out[0].shape[0] == 1)

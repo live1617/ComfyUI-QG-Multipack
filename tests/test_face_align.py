@@ -18,6 +18,9 @@ import torch
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PKG)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import qg_v3_contract  # noqa: E402
 
 # 该模块相对导入 _face_helpers（qg_dual_color_picker 已迁去 QG-tools，
 # normalize_hex 已内联进节点本体），须当包加载
@@ -91,7 +94,7 @@ dm = FA.NODE_DISPLAY_NAME_MAPPINGS
 check("注册 key 唯一且为 QG_FaceAlign", list(cm) == ["QG_FaceAlign"])
 check("显示名是中文", dm.get("QG_FaceAlign") == "QG 面部对齐")
 
-it = cm["QG_FaceAlign"].INPUT_TYPES()
+it = qg_v3_contract.inputs_v1(cm["QG_FaceAlign"])
 check("required 五项", sorted(it["required"]) ==
       ["angle_align", "confidence", "custom_fill_color", "fill_mode", "target_image"])
 check("optional 参考图", sorted(it.get("optional", {})) == ["reference_image"])
@@ -115,10 +118,12 @@ check("填充色 STRING 默认 #364254",
       it["required"]["custom_fill_color"][0] == "STRING"
       and it["required"]["custom_fill_color"][1].get("default") == "#364254")
 cls = cm["QG_FaceAlign"]
-check("单输出 IMAGE", cls.RETURN_TYPES == ("IMAGE",))
-check("输出名 image", cls.RETURN_NAMES == ("image",))
-check("FUNCTION 指向存在的方法",
-      cls.FUNCTION == "align" and callable(getattr(cls, "align", None)))
+_types, _names, _is_list = qg_v3_contract.outputs_of(cls)
+check("单输出 IMAGE", _types == ("IMAGE",), str(_types))
+check("输出名 image", _names == ("image",), str(_names))
+check("execute 与原方法都在",
+      callable(getattr(cls, "execute", None))
+      and callable(getattr(cls, "align", None)))
 check("CATEGORY=QG 工具", cls.CATEGORY == "QG 工具")
 check("DESCRIPTION 为英文", not re.search(r"[\u4e00-\u9fff]", cls.DESCRIPTION))
 
@@ -307,8 +312,8 @@ nd = json.load(open(os.path.join(PKG, "locales", "zh", "nodeDefs.json"),
 tr = json.load(open(os.path.join(
     PKG, "translations", "zh-CN", "Nodes", "ComfyUI-QG-Multipack.json"),
     encoding="utf-8"))
-check("nodeDefs 共 30 个节点", len(nd) == 30, "实际 %d" % len(nd))
-check("translations 共 30 个节点", len(tr) == 30, "实际 %d" % len(tr))
+check("nodeDefs 共 32 个节点", len(nd) == 32, "实际 %d" % len(nd))
+check("translations 共 32 个节点", len(tr) == 32, "实际 %d" % len(tr))
 check("两份 key 完全一致", sorted(nd) == sorted(tr))
 entry = nd.get("QG_FaceAlign")
 check("nodeDefs 显示名", entry and entry.get("display_name") == "QG 面部对齐")
@@ -333,10 +338,10 @@ readme = read("README.md")
 # 2026-11-25：来源/搬运表已从 README 抽到 SOURCE-NOTES.md（README 只留引用）
 source_notes = read("SOURCE-NOTES.md")
 check("一览表有行", "| `QG_FaceAlign` | QG 面部对齐 |" in readme)
-check("覆盖节点数与包内一致", "覆盖全部 30 个节点" in readme)
+check("覆盖节点数与包内一致", "覆盖全部 32 个节点" in readme)
 check("原创表有行", "| `QG_FaceAlign` | ✅ 原创（参照规格） |" in source_notes)
 check("README 引用 SOURCE-NOTES", "SOURCE-NOTES.md" in readme)
-check("概括句与包内一致", "30 个节点里 28 个" in readme)
+check("概括句与包内一致", "32 个节点里 28 个" in readme)
 check("前端作用表有行", "`web/qg_face_align.js`" in readme)
 check("取色器说明含新控件", "QG_FaceAlign` 的 `custom_fill_color" in readme)
 check("新章节存在", "### `QG_FaceAlign` 面部对齐" in readme)

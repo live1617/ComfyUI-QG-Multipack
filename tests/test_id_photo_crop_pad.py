@@ -38,6 +38,8 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import qg_v3_contract  # noqa: E402
 
 FAILED = 0
 TOTAL = 0
@@ -150,7 +152,7 @@ def main():
 
     # ---------------------------------------------------------------- 节点
     print("\n[3] 节点契约：overflow_mode 已移除，补边行为不变")
-    spec = cls.INPUT_TYPES()
+    spec = qg_v3_contract.inputs_v1(cls)
     optional = spec.get("optional", {})
     check("overflow_mode 已从 optional 移除", "overflow_mode" not in optional)
     check("alpha_mode 仍在 optional 里", "alpha_mode" in optional)
@@ -165,13 +167,16 @@ def main():
           params.get("alpha_mode") is not None
           and params["alpha_mode"].default == "fill")
     check("输出槽没变",
-          tuple(cls.RETURN_TYPES) == ("IMAGE", "MASK", "BOOLEAN", "INT", "IMAGE"))
+          qg_v3_contract.outputs_of(cls)[0]
+          == ("IMAGE", "MASK", "BOOLEAN", "INT", "IMAGE"))
     check("fill_mode tooltip 提到按边取色",
           "edge" in spec["required"]["fill_mode"][1]["tooltip"].lower())
 
-    # 打桩检测结果，验证补边行为
+    # 打桩检测结果，验证补边行为。
+    # V3 的 execute 是 classmethod，内部 cls() 新建实例再调原方法；
+    # 打桩必须落在类上，落在实例上会被新实例盖掉。
     node = cls()
-    node._detect_with_shrink = lambda rgb, pick, side: face
+    cls._detect_with_shrink = staticmethod(lambda rgb, pick, side: face)
     batch = np.asarray(portrait_like()).astype(np.float32) / 255.0
     tensor = torch.from_numpy(batch)[None]
 

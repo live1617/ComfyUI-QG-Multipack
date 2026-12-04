@@ -14,6 +14,7 @@ import torch
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PKG)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # qg_v3_contract
 
 _spec = importlib.util.spec_from_file_location(
     "mask_top_expand_under_test", os.path.join(PKG, "mask_top_expand_node.py"),
@@ -48,13 +49,17 @@ check("契约：注册 key 只有 QG_MaskTopExpand",
       list(MTE.NODE_CLASS_MAPPINGS) == ["QG_MaskTopExpand"],
       list(MTE.NODE_CLASS_MAPPINGS))
 check("契约：类存在", cls is not None)
-check("契约：RETURN_TYPES 与 RETURN_NAMES 等长",
-      len(cls.RETURN_TYPES) == len(cls.RETURN_NAMES))
-check("契约：输出 MASK", cls.RETURN_TYPES == ("MASK",), cls.RETURN_TYPES)
-check("契约：FUNCTION 存在", callable(getattr(cls, cls.FUNCTION, None)))
-check("契约：分类为 QG 工具", cls.CATEGORY == "QG 工具", cls.CATEGORY)
+# V3 兼容视图归一（批 2 适配）：V1 的 RETURN_TYPES 是 tuple、COMBO 是
+# [[opts],meta]；V3 是 list、COMBO 是 ("COMBO",{options})。统一走契约层，
+# 绝不直接读 V1 形态，否则节点改 V3 后静态断言会误报。
+import qg_v3_contract as _v3c  # noqa: E402  （tests/ 已在 sys.path）
+contract = _v3c.as_v1(cls)
+check("契约：输出与输出名等长",
+      len(contract["output"]) == len(contract["output_name"]))
+check("契约：输出 MASK", contract["output"] == ["MASK"], contract["output"])
+check("契约：分类为 QG 工具", contract["category"] == "QG 工具", contract["category"])
 
-req = cls.INPUT_TYPES()["required"]
+req = {k: v["spec"] for k, v in contract["spec"].items()}
 check("控件：mask / expand_x / expand_y / center_mode / feather / keep_original",
       {"mask", "expand_x", "expand_y", "center_mode", "feather",
        "keep_original"} <= set(req), list(req))

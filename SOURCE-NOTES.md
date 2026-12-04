@@ -38,10 +38,36 @@
 | `QG_SamModelLoader` | ✅ 原创（参照规格） | 控件与用途参考 Impact-Pack 的 SAM 加载器；权重扫描、类型推断、后端分流（`segment_anything` / `segment_anything_hq`）、设备解析、自造类型全自写，只调它们的公开 `sam_model_registry` / `SamPredictor` 接口，未复制上游源码 | 0% |
 | `QG_SimpleSegDetector` | ✅ 原创（参照规格） | 控件与数据流参考 Impact-Pack「简易 Seg 检测」；出框/逐框 SAM 精修/膨胀/质量过滤/自造 QG_SEGS 容器全部自写，类型不与 Impact 互通，另出原生 MASK，未复制上游源码 | 0% |
 | `QG_MaskToSeg` | ✅ 原创（参照规格） | 控件语义参考 Impact-Pack「MaskToSeg」；连通域提取/合并/填充 BBox/最小尺寸/填充轮廓/自造 QG_SEGS 全部自写，类型不与 Impact 互通，缺 cv2 有纯 numpy 回退，未复制上游源码 | 0% |
+| `QG_BEN3RemoveBackground` / `QG_BEN3UnloadModels` | ⚠️ **MIT 合并（用户自有插件）** | 用户自有插件 `ComfyUI-BEN3-V3` v1.0.0（2026-12-03，资料库 zip）；其运行时注明参考社区 ComfyUI-BEN3 / PramaLLC BEN3 | `ben3_runtime.py` 原样搬入（用户自有代码）；节点层从 V3 `io.ComfyNode` 改写为本包 V1 风格，非照抄社区节点层 |
 
-一句话概括：**30 个节点里 28 个自行实现或按 GPL 移植并声明，2 个按 MIT 移植**（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植），且已在 `THIRD-PARTY-NOTICES.md` 里写明作者、上游地址、许可证全文，以及「保留了哪些函数、新写了哪些」的逐项拆分。两个带内置素材的节点（`QG_IDPhotoOutfit`、`QG_MarriageCloth`）另有一节说明素材来源：图与提示词取自 Goohaitools 公开素材库（GPL-3.0），原样复制未修改。
+一句话概括：**32 个节点里 28 个自行实现或按 GPL 移植并声明，4 个按 MIT 移植或合并**（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植、`QG_BEN3RemoveBackground` / `QG_BEN3UnloadModels` 合并自用户自有 MIT 插件），且已在 `THIRD-PARTY-NOTICES.md` 里写明作者、上游地址、许可证全文，以及「保留了哪些函数、新写了哪些」的逐项拆分。两个带内置素材的节点（`QG_IDPhotoOutfit`、`QG_MarriageCloth`）另有一节说明素材来源：图与提示词取自 Goohaitools 公开素材库（GPL-3.0），原样复制未修改。
 
 几个容易误会的点：
 
 - **「参考了某个插件」不等于搬运**。`QG_FaceRectify`、`QG_ImageToPrompt`、`QG_PromptOptimize` 都是「先读懂它怎么做的，再自己写」，所以逐行相似度都在 10% 以下，但做的是同一个功能。README 和文件头都如实写明了参考对象。
 - **`QG_MaskByName` 是本包里唯一需要特别说明的**。它改编自 AusBoss 的 MIT 代码，节点类、`INPUT_TYPES`、`_detect`、`cut_out` 等成段保留；本包新增的是 SAM 3 权重下拉与加载缓存、权重文件头校验、四步遮罩精修、预览保存。许可证允许这么用，但**必须署名**——所以 `THIRD-PARTY-NOTICES.md` 里那份声明不是可选项。
+
+## H3 分块高清修复已迁出（v2.25.0）
+
+`QG_H3TiledUpscale` 及其三个内部节点（`QG_H3TileEncode` / `QG_H3TileSample` / `QG_H3TileFinish`）已拆成独立插件 **ComfyUI-QG-Tiled**。该节点的 GPL-3.0 移植声明
+（节点形态对齐 Goohaitools「Minimax H3 图像高清修复 分块」；12 个算法函数逐行移植、相似度 85.93%；搬入时修掉的四处缺陷）现在由那个插件维护，本包不再包含相关代码。
+
+## BEN3 合并说明（v2.26.0）
+
+合并对象是用户自己的 `ComfyUI-BEN3-V3` v1.0.0 插件（资料库 zip，构建于 2026-12-03），
+不是从社区仓库照抄的代码。该插件自己的 README 与文件头声明：节点集成与运行时封装
+为 MIT，推理实现参考 `yebisu0529-ship-it/ComfyUI-BEN3`，模型来自 `PramaLLC/BEN3`，
+编码器权重适用 Meta DINOv3 License。
+
+合并时的改动：
+
+| 文件 | 处理方式 |
+| --- | --- |
+| `ben3_runtime.py` | 原样搬入；另补 `torch.nan_to_num`（两处）与空批次 `[0,H,W]` 直通，这两处是本包抠图/遮罩节点的既有约定，非上游行为 |
+| `nodes.py` → `qg_ben3_node.py` | V3 schema 翻译为 V1 `INPUT_TYPES`；节点 key `BEN3V3*` → `QG_BEN3*`；中文 tooltip 与词表；模型发现/缓存代码按原逻辑搬入 |
+| `__init__.py` | 独立 try/except 注册，缺 `transformers>=4.56` 时只少这两个节点 |
+| `LICENSE-BEN3-MIT.txt` / `DINOV3-LICENSE.md` | 原样保留两份许可全文 |
+
+节点 key 改名意味着原插件工作流需要重连这两个节点；其余参数名、默认值与端口含义不变。
+本机没有 BEN3 权重，未做真图端到端验证；40 项 stub 测试覆盖了精度/颜色解析、
+NaN 与空批次、分块回调、节点层参数转发。

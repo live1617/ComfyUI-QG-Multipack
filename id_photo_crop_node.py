@@ -30,6 +30,8 @@ import numpy as np
 import torch
 from PIL import Image, ImageColor
 
+from comfy_api.latest import io
+
 from ._face_helpers import backend_status, detect
 from ._id_photo_helpers import (PRESET_ORDER, border_color, draw_guide,
                                 edge_colours, output_pixels, plan_frame,
@@ -175,7 +177,7 @@ def parse_color(value, source="fill_color"):
         return (128, 128, 128)
 
 
-class QGIDPhotoCrop:
+class QGIDPhotoCrop(io.ComfyNode):
 
     CATEGORY = "QG 工具"
     DESCRIPTION = (
@@ -202,95 +204,73 @@ class QGIDPhotoCrop:
                       "电子证件照"]
 
     @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "image": ("IMAGE", {
-                    "tooltip": "要裁的人像。批量输入逐帧处理。",
-                }),
-                "preset": (list(PRESET_ORDER), {
-                    "default": "1inch",
-                    "tooltip": "标准尺寸。选了预设就忽略下面四个尺寸控件；custom 才用它们。按像素给的预设"
-                               "自带 DPI —— 358×441 的电子证件照按定义就是 350 dpi。",
-                }),
-                "custom_width": ("FLOAT", {
-                    "default": 0.0, "min": 0.0, "max": 4096.0, "step": 0.01,
-                    "tooltip": "只在预设选 custom 时用。默认单位是厘米，切到像素就填像素。",
-                }),
-                "custom_height": ("FLOAT", {
-                    "default": 0.0, "min": 0.0, "max": 4096.0, "step": 0.01,
-                    "tooltip": "只在预设选 custom 时用。",
-                }),
-                "unit": (["cm", "px"], {
-                    "default": "cm",
-                    "tooltip": "厘米：像素 = 厘米 / 2.54 × DPI。像素：填的就是像素。",
-                }),
-                "dpi": ("INT", {
-                    "default": 300, "min": 72, "max": 2000, "step": 1,
-                    "tooltip": "一英寸算多少像素。打印通用 300；600 出的文件更清晰，尺寸也翻倍。",
-                }),
-                "face_ratio": ("FLOAT", {
-                    "default": 0.42, "min": 0.15, "max": 0.9, "step": 0.01,
-                    "tooltip": "人脸轮廓占裁剪宽的比例。0.42 是标准证件照，调大就更紧。轮廓是耳到耳、比脸颊"
-                               "宽，所以这个数看着偏小。",
-                }),
-                "eye_line": ("FLOAT", {
-                    "default": 0.38, "min": 0.2, "max": 0.6, "step": 0.01,
-                    "tooltip": "眼睛连线在裁剪框里的位置（从顶边往下算的比例）。0.38 留出的头顶空间最标准。",
-                }),
-                "auto_rotate": ("BOOLEAN", {
-                    "default": True,
-                    # The toggle widget prints these two strings verbatim - the
-                    # frontend has no translation hook for label_on/label_off -
-                    # so they are written in Chinese here, unlike the node's
-                    # own description and tooltips, which go through the locale
-                    # files.
-                    "label_on": "摆平", "label_off": "保持倾斜",
-                    "tooltip": "把画面转到双眼水平。关掉就保持原来的倾斜，但仍按眼中心取景。",
-                }),
-                "face_pick": (["center", "largest"], {
-                    "default": "center",
-                    "tooltip": "画面里有多张脸时取哪张：离画面中心最近的，还是面积最大的。",
-                }),
-                "max_side": ("INT", {
-                    "default": 2000, "min": 0, "max": 8192, "step": 64,
-                    "tooltip": "只在检测时缩小图片，大图更快、小脸也找得到。裁剪本身始终取全分辨率原图。填 0 "
-                               "关闭缩小。",
-                }),
-                "fill_mode": (["border", "custom"], {
-                    "default": "border",
-                    "tooltip": "补出来的像素从哪儿取色：border 取画面自己的边缘（edge，每边一个颜色，"
-                               "接缝跟着背景走）；custom 用下面的颜色。",
-                }),
-                "fill_color": ("STRING", {
-                    "default": "#364254",
-                    "tooltip": "只在填充方式选 custom 时用。支持 #RRGGBB、#ABC、white "
-                               "这类颜色名、128,128,128，或 0.5。",
-                }),
-            },
-            "optional": {
-                "alpha_mode": (["fill", "keep"], {
-                    "default": "fill",
-                    "tooltip": "输入带透明通道（transparent alpha，抠图节点出的 RGBA）时怎么办。fill 把透明压到选定的背景"
-                               "色上，输出不透的 RGB 照片，这是证件照的默认。keep 保留 alpha 通道并输出 "
-                               "RGBA，透明区还是透明的。四通道但完全没有透明像素（半透明素材）两种情况都按不"
-                               "透处理，不会被压暗。普通 RGB 图不受影响。",
-                }),
-            },
-        }
+    def define_schema(cls):
+        return io.Schema(
+            node_id="QG_IDPhotoCrop",
+            display_name="QG 证件照裁剪",
+            category=cls.CATEGORY,
+            description=cls.DESCRIPTION,
+            inputs=[
+                io.Image.Input("image", tooltip="要裁的人像。批量输入逐帧处理。"),
+                io.Combo.Input("preset", options=PRESET_ORDER, default="1inch",
+                    tooltip="标准尺寸。选了预设就忽略下面四个尺寸控件；custom 才用它们。按像素给的预设"
+                            "自带 DPI —— 358×441 的电子证件照按定义就是 350 dpi。"),
+                io.Float.Input("custom_width", default=0.0, min=0.0, max=4096.0,
+                    step=0.01, tooltip="只在预设选 custom 时用。默认单位是厘米，切到像素就填像素。"),
+                io.Float.Input("custom_height", default=0.0, min=0.0, max=4096.0,
+                    step=0.01, tooltip="只在预设选 custom 时用。"),
+                io.Combo.Input("unit", options=["cm", "px"], default="cm",
+                    tooltip="厘米：像素 = 厘米 / 2.54 × DPI。像素：填的就是像素。"),
+                io.Int.Input("dpi", default=300, min=72, max=2000, step=1,
+                    tooltip="一英寸算多少像素。打印通用 300；600 出的文件更清晰，尺寸也翻倍。"),
+                io.Float.Input("face_ratio", default=0.42, min=0.15, max=0.9,
+                    step=0.01, tooltip="人脸轮廓占裁剪宽的比例。0.42 是标准证件照，调大就更紧。轮廓是耳到耳、比脸颊"
+                                       "宽，所以这个数看着偏小。"),
+                io.Float.Input("eye_line", default=0.38, min=0.2, max=0.6,
+                    step=0.01, tooltip="眼睛连线在裁剪框里的位置（从顶边往下算的比例）。0.38 留出的头顶空间最标准。"),
+                # label_on/off 原样透传（中文由源码给，前端无翻译钩子）。
+                io.Boolean.Input("auto_rotate", default=True,
+                    label_on="摆平", label_off="保持倾斜",
+                    tooltip="把画面转到双眼水平。关掉就保持原来的倾斜，但仍按眼中心取景。"),
+                io.Combo.Input("face_pick", options=["center", "largest"],
+                    default="center",
+                    tooltip="画面里有多张脸时取哪张：离画面中心最近的，还是面积最大的。"),
+                io.Int.Input("max_side", default=2000, min=0, max=8192, step=64,
+                    tooltip="只在检测时缩小图片，大图更快、小脸也找得到。裁剪本身始终取全分辨率原图。填 0 "
+                            "关闭缩小。"),
+                io.Combo.Input("fill_mode", options=["border", "custom"],
+                    default="border",
+                    tooltip="补出来的像素从哪儿取色：border 取画面自己的边缘（edge，每边一个颜色，"
+                            "接缝跟着背景走）；custom 用下面的颜色。"),
+                io.String.Input("fill_color", default="#364254",
+                    tooltip="只在填充方式选 custom 时用。支持 #RRGGBB、#ABC、white "
+                            "这类颜色名、128,128,128，或 0.5。"),
+                io.Combo.Input("alpha_mode",
+                    options=["fill", "keep"], default="fill", optional=True,
+                    tooltip="输入带透明通道（transparent alpha，抠图节点出的 RGBA）时怎么办。fill 把透明压到选定的背景"
+                            "色上，输出不透的 RGB 照片，这是证件照的默认。keep 保留 alpha 通道并输出 "
+                            "RGBA，透明区还是透明的。四通道但完全没有透明像素（半透明素材）两种情况都按不"
+                            "透处理，不会被压暗。普通 RGB 图不受影响。"),
+            ],
+            outputs=[
+                io.Image.Output("image", tooltip="裁成目标尺寸的人像。输入带透明时 keep 模式输出 RGBA，否则 RGB。"),
+                io.Mask.Output("mask", tooltip="补出来的像素标 1，取自原图的标 0。"),
+                io.Boolean.Output("filled", tooltip="有任何一帧需要补像素时为真。"),
+                io.Int.Output("dpi", tooltip="实际用到的 dpi —— 像素预设会覆盖控件值。"),
+                io.Image.Output("guide", tooltip="在原图上画好脸框、眼线和裁剪框的示意图。"),
+            ],
+        )
 
-    RETURN_TYPES = ("IMAGE", "MASK", "BOOLEAN", "INT", "IMAGE")
-    RETURN_NAMES = ("image", "mask", "filled", "dpi", "guide")
-    FUNCTION = "execute"
-    OUTPUT_TOOLTIPS = (
-        "裁成目标尺寸的人像。输入带透明时 keep 模式输出 RGBA，否则 RGB。",
-        "补出来的像素标 1，取自原图的标 0。",
-        "有任何一帧需要补像素时为真。",
-        "实际用到的 dpi —— 像素预设会覆盖控件值。",
-        "在原图上画好脸框、眼线和裁剪框的示意图。",
-    )
+    @classmethod
+    def execute(cls, image, preset, custom_width, custom_height, unit, dpi,
+                face_ratio, eye_line, auto_rotate, face_pick, max_side,
+                fill_mode, fill_color, alpha_mode="fill"):
+        return io.NodeOutput(*cls()._execute_impl(
+            image, preset, custom_width, custom_height, unit, dpi,
+            face_ratio, eye_line, auto_rotate, face_pick, max_side,
+            fill_mode, fill_color, alpha_mode))
 
-    def execute(self, image, preset, custom_width, custom_height, unit, dpi,
+    def _execute_impl(self, image, preset, custom_width, custom_height, unit, dpi,
                 face_ratio, eye_line, auto_rotate, face_pick, max_side,
                 fill_mode, fill_color, alpha_mode="fill"):
         batch = image if image.dim() == 4 else image.unsqueeze(0)

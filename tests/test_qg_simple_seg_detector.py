@@ -16,6 +16,9 @@ import torch
 
 PKG = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PKG)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import qg_v3_contract  # noqa: E402
 
 
 def _load(name, filename):
@@ -76,11 +79,13 @@ for name, mapping in (
     cls = mapping[name]
     check("%s 有 INPUT_TYPES" % name, callable(getattr(cls, "INPUT_TYPES", None)))
     check("%s CATEGORY=QG 工具" % name, cls.CATEGORY == "QG 工具", cls.CATEGORY)
-    check("%s FUNCTION 指向存在方法" % name, hasattr(cls, cls.FUNCTION))
+    check("%s 有执行入口" % name,
+          callable(getattr(cls, "execute", None))
+          or hasattr(cls, "FUNCTION"))
 
-loader_it = YL.QGYoloDetectorLoader.INPUT_TYPES()
-sam_it = SL.QGSamModelLoader.INPUT_TYPES()
-seg_it = SD.QGSimpleSegDetector.INPUT_TYPES()
+loader_it = qg_v3_contract.inputs_v1(YL.QGYoloDetectorLoader)
+sam_it = qg_v3_contract.inputs_v1(SL.QGSamModelLoader)
+seg_it = qg_v3_contract.inputs_v1(SD.QGSimpleSegDetector)
 check("加载器有 model_name 与 device",
       "model_name" in loader_it["required"] and "device" in loader_it["required"])
 check("SAM 加载器有 model_name 与 device",
@@ -91,10 +96,10 @@ check("主节点 detector 类型是自造",
       seg_it["required"]["detector"][0] == YL.DETECTOR_TYPE)
 check("主节点可选 SAM 类型是自造",
       seg_it["optional"]["sam_model"][0] == SL.SAM_TYPE)
+_types, _names, _is_list = qg_v3_contract.outputs_of(SD.QGSimpleSegDetector)
 check("主节点双输出 QG_SEGS + MASK",
-      SD.QGSimpleSegDetector.RETURN_TYPES == (SD.SEGS_TYPE, "MASK"))
-check("RETURN_NAMES 对齐",
-      len(SD.QGSimpleSegDetector.RETURN_NAMES) == len(SD.QGSimpleSegDetector.RETURN_TYPES))
+      _types == (SD.SEGS_TYPE, "MASK"), str(_types))
+check("RETURN_NAMES 对齐", len(_names) == len(_types))
 
 params = ["bbox_threshold", "bbox_dilation", "crop_factor", "drop_size",
           "sub_threshold", "sub_dilation", "sub_bbox_expansion",
@@ -449,7 +454,7 @@ nd = json.load(open(os.path.join(PKG, "locales/zh/nodeDefs.json"), encoding="utf
 tr = json.load(open(os.path.join(PKG, "translations/zh-CN/Nodes/ComfyUI-QG-Multipack.json"),
                     encoding="utf-8"))
 new_keys = ("QG_YoloDetectorLoader", "QG_SamModelLoader", "QG_SimpleSegDetector")
-check("两份词表均 30 节点", len(nd) == len(tr) == 30, "%d/%d" % (len(nd), len(tr)))
+check("两份词表均 32 节点", len(nd) == len(tr) == 32, "%d/%d" % (len(nd), len(tr)))
 check("新三节点进 nodeDefs", all(k in nd for k in new_keys))
 check("新三节点进 translations", all(k in tr for k in new_keys))
 for k in new_keys:

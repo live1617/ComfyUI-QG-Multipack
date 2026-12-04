@@ -1,0 +1,5296 @@
+{
+  "node_count": 32,
+  "nodes": {
+    "QG_BEN3RemoveBackground": {
+      "category": "QG 工具",
+      "description": "All-in-one BEN3 background removal. transparent outputs a 4-channel RGBA image; other backgrounds output 3-channel RGB. Also returns an 8-bit alpha MASK (white = foreground). Weights can be downloaded automatically.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "images",
+        "model_name",
+        "precision",
+        "image_size",
+        "batch_size",
+        "background",
+        "custom_color_hex",
+        "invert_mask",
+        "keep_model_loaded"
+      ],
+      "inputs": {
+        "background": [
+          [
+            "transparent",
+            "black",
+            "white",
+            "green",
+            "custom"
+          ],
+          {
+            "default": "transparent",
+            "tooltip": "transparent 输出 RGBA；black/white/green/custom 输出合成到纯色的 RGB。"
+          }
+        ],
+        "batch_size": [
+          "INT",
+          {
+            "default": 4,
+            "max": 64,
+            "min": 1,
+            "step": 1,
+            "tooltip": "每次前向处理的帧数；显存不足时调小。"
+          }
+        ],
+        "custom_color_hex": [
+          "STRING",
+          {
+            "default": "#00FF00",
+            "tooltip": "background=custom 时生效，如 #00FF00。"
+          }
+        ],
+        "image_size": [
+          "INT",
+          {
+            "default": 1024,
+            "max": 2048,
+            "min": 256,
+            "step": 16,
+            "tooltip": "模型推理分辨率（正方形，16 的倍数）。切换分辨率不重载权重。"
+          }
+        ],
+        "images": [
+          "IMAGE",
+          {
+            "tooltip": "要抠图的图像，支持单张或批量 [B,H,W,3|4]；视频帧可作为批次输入。"
+          }
+        ],
+        "invert_mask": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "反转 MASK 与 alpha。"
+          }
+        ],
+        "keep_model_loaded": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "tooltip": "False 时执行后把模型移回 CPU 并清显存缓存。"
+          }
+        ],
+        "model_name": [
+          [
+            "RMBG-1.4\\model.pth",
+            "vitmatte-base-composition-1k\\pytorch_model.bin",
+            "vitmatte-small-composition-1k\\model.safetensors",
+            "auto: PramaLLC/BEN3 (ben3.pth)",
+            "auto: StudioYebisu-ship-it/BEN3-safetensors-ComfyUI (ben3.safetensors)",
+            "auto: StudioYebisu-ship-it/BEN3-safetensors-ComfyUI (ben3_fp16.safetensors)"
+          ],
+          {
+            "default": "auto: PramaLLC/BEN3 (ben3.pth)",
+            "tooltip": "本地权重或 auto: 自动下载预设。外部挂载目录里名字含 ben3 的权重也会列出。"
+          }
+        ],
+        "precision": [
+          [
+            "auto",
+            "fp16",
+            "bf16",
+            "fp32"
+          ],
+          {
+            "default": "auto",
+            "tooltip": "auto 在 CUDA 上用 fp16；CPU 始终 fp32；bf16 不支持时回退 fp16。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE",
+        "MASK"
+      ],
+      "output_name": [
+        "image",
+        "mask"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_BEN3UnloadModels": {
+      "category": "QG 工具",
+      "description": "Unload all cached BEN3 models and free GPU memory.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "images"
+      ],
+      "inputs": {
+        "images": [
+          "IMAGE",
+          {
+            "tooltip": "可选：接上游 IMAGE 保证本节点在去背景之后执行；不影响输出。"
+          }
+        ]
+      },
+      "output": [],
+      "output_name": [],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_BiRefNet": {
+      "category": "QG 工具",
+      "description": "高精度抠图。18 个 BiRefNet / RMBG 模型任选，首次使用自动下载到 models/RMBG/（与 ComfyUI-RMBG 共用同一份缓存，谁先下另一边直接用）。输出原图、遮罩、遮罩预览图；可调敏感度、羽化与边缘收缩，可选只留前景或换成纯色背景。",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "model",
+        "sensitivity",
+        "mask_blur",
+        "mask_offset",
+        "invert_output",
+        "refine_foreground",
+        "unload_model",
+        "background",
+        "background_color"
+      ],
+      "inputs": {
+        "background": [
+          [
+            "Alpha",
+            "Color"
+          ],
+          {
+            "default": "Alpha",
+            "tooltip": "输出图的底：Alpha 保留透明通道；Color 用下面的颜色铺底（输出不透明）。"
+          }
+        ],
+        "background_color": [
+          "STRING",
+          {
+            "default": "#222222",
+            "tooltip": "底色，十六进制。支持 #RRGGBB 或 #RRGGBBAA（带透明度）。格式不对会直接报错。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {
+            "tooltip": "要抠图的图像。批次里每帧独立推理，输出与输入同尺寸。"
+          }
+        ],
+        "invert_output": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "反转遮罩：主体变透明、背景留下。做「去掉主体」时用。"
+          }
+        ],
+        "mask_blur": [
+          "INT",
+          {
+            "default": 0,
+            "max": 64,
+            "min": 0,
+            "step": 1,
+            "tooltip": "边缘高斯模糊半径（像素）。0 不模糊；1~3 能软化锯齿，值越大前景边缘越虚。"
+          }
+        ],
+        "mask_offset": [
+          "INT",
+          {
+            "default": 0,
+            "max": 20,
+            "min": -20,
+            "step": 1,
+            "tooltip": "整体扩张/收缩遮罩（像素）。正值向外扩，吃掉一圈背景；负值向内收，去掉边缘残留的背景色。"
+          }
+        ],
+        "model": [
+          [
+            "RMBG-2.0",
+            "BiRefNet-general",
+            "BiRefNet-HR",
+            "BiRefNet-portrait",
+            "BiRefNet-matting",
+            "BiRefNet-HR-matting",
+            "BiRefNet_dynamic",
+            "BiRefNet_toonout",
+            "Lucida",
+            "BiRefNet_512x512",
+            "BiRefNet_lite",
+            "BiRefNet_lite-2K",
+            "BiRefNet_lite-matting",
+            "BiRefNet-dis",
+            "BiRefNet-dis-tr",
+            "BiRefNet-cod",
+            "BiRefNet-hrsod",
+            "BiRefNet-legacy"
+          ],
+          {
+            "tooltip": "BiRefNet 变体。general 通用；portrait 人像；matting / HR-matting 适合发丝级半透明；HR 系列按 2048 推理，慢但边缘更细。首次选择会下载权重。"
+          }
+        ],
+        "refine_foreground": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "前景颜色精修：对边缘过渡区做 alpha 混合，弱化半透明处残留的原背景色。需要 opencv（没装会给出安装命令）。"
+          }
+        ],
+        "sensitivity": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "max": 1.0,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "遮罩亮度增益。1.0 保持模型原判；调小（如 0.8）让半透明边缘更倾向判成前景，适合浅色、透明或毛发多的主体。"
+          }
+        ],
+        "unload_model": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "跑完把模型移出显存。连续跑多张时关掉更快；显存紧张或要和别的模型混用时打开。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE",
+        "MASK",
+        "IMAGE"
+      ],
+      "output_name": [
+        "IMAGE",
+        "MASK",
+        "MASK_IMAGE"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_FaceAlign": {
+      "category": "QG 工具",
+      "description": "Align the face of the target image to the reference face: scale by face-area ratio, rotate by eye-line angle difference and crop to the reference size; without a reference it only levels the target face.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "target_image",
+        "confidence",
+        "angle_align",
+        "fill_mode",
+        "custom_fill_color",
+        "reference_image"
+      ],
+      "inputs": {
+        "angle_align": [
+          "BOOLEAN",
+          {
+            "default": true
+          }
+        ],
+        "confidence": [
+          "FLOAT",
+          {
+            "default": 0.3,
+            "max": 1.0,
+            "min": 0.0,
+            "step": 0.1
+          }
+        ],
+        "custom_fill_color": [
+          "STRING",
+          {
+            "default": "#364254"
+          }
+        ],
+        "fill_mode": [
+          [
+            "custom_color",
+            "border_color"
+          ],
+          {
+            "default": "border_color"
+          }
+        ],
+        "reference_image": [
+          "IMAGE",
+          {}
+        ],
+        "target_image": [
+          "IMAGE",
+          {}
+        ]
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "output_name": [
+        "image"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_FaceRectify": {
+      "category": "QG 工具",
+      "description": "把横躺、倒置、歪头的照片转正：dlib 找 5 个人脸关键点判断朝向，转正后按 edge_trim 裁掉旋转带出来的黑边。输出尺寸以批次第一帧为准，其余帧居中裁切或复制边缘补到同一尺寸；90° / 270° 转正时宽高互换，轻微倾斜时会因裁掉黑边而略小于原图。找不到脸就原样输出，不报错。",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "enable_fix",
+        "edge_trim"
+      ],
+      "inputs": {
+        "edge_trim": [
+          "INT",
+          {
+            "default": 2,
+            "max": 5,
+            "min": 1,
+            "step": 1,
+            "tooltip": "旋转后额外裁掉的边缘像素（1~5）。转正会带进黑边，值越大裁得越多，构图也越靠近中心。"
+          }
+        ],
+        "enable_fix": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "tooltip": "关掉则原图直通，用来对比矫正前后的效果。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {
+            "tooltip": "要矫正的图像。批次里每帧独立判断朝向（正面 / 横躺 / 倒置）。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "output_name": [
+        "image"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_GoogleTranslate": {
+      "category": "QG 工具",
+      "description": "Translate a text prompt into another language using Google Translate. Free, no API key needed (Google may rate-limit it); set the GOOGLE_TRANSLATION_API_KEY environment variable to use the official, unlimited API. Text over Google's per-request limit is split on line breaks and rejoined, and the official API is asked for plain text so line breaks and quotes survive. The Manual Translate button rewrites the text in place. On any network failure the original text is passed through unchanged.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "from_translate",
+        "to_translate",
+        "manual_translate",
+        "text"
+      ],
+      "inputs": {
+        "from_translate": [
+          [
+            "auto",
+            "af",
+            "sq",
+            "am",
+            "ar",
+            "hy",
+            "az",
+            "eu",
+            "be",
+            "bn",
+            "bs",
+            "bg",
+            "ca",
+            "ceb",
+            "ny",
+            "zh-cn",
+            "zh-tw",
+            "co",
+            "hr",
+            "cs",
+            "da",
+            "nl",
+            "en",
+            "eo",
+            "et",
+            "tl",
+            "fi",
+            "fr",
+            "fy",
+            "gl",
+            "ka",
+            "de",
+            "el",
+            "gu",
+            "ht",
+            "ha",
+            "haw",
+            "iw",
+            "he",
+            "hi",
+            "hmn",
+            "hu",
+            "is",
+            "ig",
+            "id",
+            "ga",
+            "it",
+            "ja",
+            "jw",
+            "kn",
+            "kk",
+            "km",
+            "ko",
+            "ku",
+            "ky",
+            "lo",
+            "la",
+            "lv",
+            "lt",
+            "lb",
+            "mk",
+            "mg",
+            "ms",
+            "ml",
+            "mt",
+            "mi",
+            "mr",
+            "mn",
+            "my",
+            "ne",
+            "no",
+            "or",
+            "ps",
+            "fa",
+            "pl",
+            "pt",
+            "pa",
+            "ro",
+            "ru",
+            "sm",
+            "gd",
+            "sr",
+            "st",
+            "sn",
+            "sd",
+            "si",
+            "sk",
+            "sl",
+            "so",
+            "es",
+            "sw",
+            "sv",
+            "tg",
+            "ta",
+            "te",
+            "th",
+            "tr",
+            "uk",
+            "ur",
+            "ug",
+            "uz",
+            "vi",
+            "cy",
+            "xh",
+            "yi",
+            "yo",
+            "zu"
+          ],
+          {
+            "default": "auto",
+            "tooltip": "原文语言。auto 让 Google 自动识别；下拉值是 BCP-47 语言码（如 zh-cn / en），存档里存的也是码，不随界面语言变。"
+          }
+        ],
+        "manual_translate": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "开启后节点不再自动翻译：排队运行时文本原样通过，用节点上的「手动翻译」按钮就地翻译。"
+          }
+        ],
+        "text": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": true,
+            "tooltip": "要翻译的文字。超过 Google 单次上限会按换行切分再拼回，一行一句切得最干净。"
+          }
+        ],
+        "to_translate": [
+          [
+            "af",
+            "sq",
+            "am",
+            "ar",
+            "hy",
+            "az",
+            "eu",
+            "be",
+            "bn",
+            "bs",
+            "bg",
+            "ca",
+            "ceb",
+            "ny",
+            "zh-cn",
+            "zh-tw",
+            "co",
+            "hr",
+            "cs",
+            "da",
+            "nl",
+            "en",
+            "eo",
+            "et",
+            "tl",
+            "fi",
+            "fr",
+            "fy",
+            "gl",
+            "ka",
+            "de",
+            "el",
+            "gu",
+            "ht",
+            "ha",
+            "haw",
+            "iw",
+            "he",
+            "hi",
+            "hmn",
+            "hu",
+            "is",
+            "ig",
+            "id",
+            "ga",
+            "it",
+            "ja",
+            "jw",
+            "kn",
+            "kk",
+            "km",
+            "ko",
+            "ku",
+            "ky",
+            "lo",
+            "la",
+            "lv",
+            "lt",
+            "lb",
+            "mk",
+            "mg",
+            "ms",
+            "ml",
+            "mt",
+            "mi",
+            "mr",
+            "mn",
+            "my",
+            "ne",
+            "no",
+            "or",
+            "ps",
+            "fa",
+            "pl",
+            "pt",
+            "pa",
+            "ro",
+            "ru",
+            "sm",
+            "gd",
+            "sr",
+            "st",
+            "sn",
+            "sd",
+            "si",
+            "sk",
+            "sl",
+            "so",
+            "es",
+            "sw",
+            "sv",
+            "tg",
+            "ta",
+            "te",
+            "th",
+            "tr",
+            "uk",
+            "ur",
+            "ug",
+            "uz",
+            "vi",
+            "cy",
+            "xh",
+            "yi",
+            "yo",
+            "zu"
+          ],
+          {
+            "default": "en",
+            "tooltip": "翻译成什么语言。默认英文——SAM 3 这类检测模型只认英文。"
+          }
+        ]
+      },
+      "output": [
+        "STRING"
+      ],
+      "output_name": [
+        "translated_text"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_IDCardSheet": {
+      "category": "QG 工具",
+      "description": "",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "front_image",
+        "front_mask",
+        "paper_w",
+        "paper_h",
+        "dpi",
+        "gap",
+        "card_w",
+        "card_h",
+        "corner_pct",
+        "rotate_180",
+        "shadow_offset",
+        "shadow_blur",
+        "shadow_opacity",
+        "auto_contrast",
+        "auto_tone",
+        "grayscale",
+        "bg_color",
+        "back_image",
+        "back_mask"
+      ],
+      "inputs": {
+        "auto_contrast": [
+          "INT",
+          {
+            "default": 0,
+            "max": 100,
+            "min": 0,
+            "step": 1,
+            "tooltip": "自动对比度强度，0 关。只在卡片上算，白纸不影响。"
+          }
+        ],
+        "auto_tone": [
+          "INT",
+          {
+            "default": 0,
+            "max": 100,
+            "min": 0,
+            "step": 1,
+            "tooltip": "灰度世界白平衡强度，0 关。偏黄的扫描件用它。"
+          }
+        ],
+        "back_image": [
+          "IMAGE",
+          {}
+        ],
+        "back_mask": [
+          "MASK",
+          {}
+        ],
+        "bg_color": [
+          "STRING",
+          {
+            "default": "#ffffff",
+            "tooltip": "纸张底色。支持 #RRGGBB、white、255,255,255。"
+          }
+        ],
+        "card_h": [
+          "FLOAT",
+          {
+            "default": 5.4,
+            "max": 30.0,
+            "min": 1.0,
+            "step": 0.01,
+            "tooltip": "卡片高度，厘米。二代身份证 5.4（54mm）。"
+          }
+        ],
+        "card_w": [
+          "FLOAT",
+          {
+            "default": 8.56,
+            "max": 30.0,
+            "min": 1.0,
+            "step": 0.01,
+            "tooltip": "卡片宽度，厘米。二代身份证 8.56（85.6mm）。"
+          }
+        ],
+        "corner_pct": [
+          "INT",
+          {
+            "default": 7,
+            "max": 30,
+            "min": 0,
+            "step": 1,
+            "tooltip": "圆角半径占短边的百分比。身份证的实际圆角约 6%。0 是直角。"
+          }
+        ],
+        "dpi": [
+          "INT",
+          {
+            "default": 450,
+            "max": 1200,
+            "min": 72,
+            "step": 1,
+            "tooltip": "打印分辨率。印件建议 300 以上，450 是参考实现的口径。"
+          }
+        ],
+        "front_image": [
+          "IMAGE",
+          {}
+        ],
+        "front_mask": [
+          "MASK",
+          {}
+        ],
+        "gap": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "max": 50.0,
+            "min": 0.0,
+            "step": 0.1,
+            "tooltip": "正反面之间的间距，厘米。只放一面时忽略。"
+          }
+        ],
+        "grayscale": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "整张纸转黑白（复印件效果）。"
+          }
+        ],
+        "paper_h": [
+          "FLOAT",
+          {
+            "default": 29.7,
+            "max": 100.0,
+            "min": 1.0,
+            "step": 0.1,
+            "tooltip": "纸张高度，厘米。A4 是 29.7。"
+          }
+        ],
+        "paper_w": [
+          "FLOAT",
+          {
+            "default": 21.0,
+            "max": 100.0,
+            "min": 1.0,
+            "step": 0.1,
+            "tooltip": "纸张宽度，厘米。A4 是 21.0。"
+          }
+        ],
+        "rotate_180": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "出来是倒的就连这个。四边形只能看出长边朝哪，分不出正立还是倒立 —— 卡片倒着拍时得人来补这一下。"
+          }
+        ],
+        "shadow_blur": [
+          "FLOAT",
+          {
+            "default": 1.2,
+            "max": 10.0,
+            "min": 0.0,
+            "step": 0.1,
+            "tooltip": "投影模糊半径，毫米。0 是硬边。"
+          }
+        ],
+        "shadow_offset": [
+          "FLOAT",
+          {
+            "default": 0.6,
+            "max": 10.0,
+            "min": 0.0,
+            "step": 0.1,
+            "tooltip": "投影偏移，毫米。0 是不偏移（只留糊边）。"
+          }
+        ],
+        "shadow_opacity": [
+          "INT",
+          {
+            "default": 128,
+            "max": 255,
+            "min": 0,
+            "step": 1,
+            "tooltip": "投影不透明度。0 关掉。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "output_name": [
+        "IMAGE"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_IDPhotoCrop": {
+      "category": "QG 工具",
+      "description": "Crop a portrait to an exact ID photo size (1 inch, US visa, the 358x441 digital ID card and more), keeping the eyes level and the face at a chosen share of the width. The picture is resampled once: the crop frame is planned on the source and one affine pass produces the result, filling anything outside the source from the picture's own edge colours. Outputs a mask of the invented area, a flag saying whether anything had to be invented, the dpi actually used, and a guide image that draws the face box, the eye line and the crop frame on the source so the settings can be judged by eye. Every frame of a batch is processed; a frame with no detectable face is fitted and centred rather than passed through at the wrong size. A transparent (RGBA) portrait is accepted: the optional alpha_mode fills the transparency onto the background by default, or keeps it as an RGBA result when asked.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "preset",
+        "custom_width",
+        "custom_height",
+        "unit",
+        "dpi",
+        "face_ratio",
+        "eye_line",
+        "auto_rotate",
+        "face_pick",
+        "max_side",
+        "fill_mode",
+        "fill_color",
+        "alpha_mode"
+      ],
+      "inputs": {
+        "alpha_mode": [
+          [
+            "fill",
+            "keep"
+          ],
+          {
+            "default": "fill",
+            "tooltip": "输入带透明通道（transparent alpha，抠图节点出的 RGBA）时怎么办。fill 把透明压到选定的背景色上，输出不透的 RGB 照片，这是证件照的默认。keep 保留 alpha 通道并输出 RGBA，透明区还是透明的。四通道但完全没有透明像素（半透明素材）两种情况都按不透处理，不会被压暗。普通 RGB 图不受影响。"
+          }
+        ],
+        "auto_rotate": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "label_off": "保持倾斜",
+            "label_on": "摆平",
+            "tooltip": "把画面转到双眼水平。关掉就保持原来的倾斜，但仍按眼中心取景。"
+          }
+        ],
+        "custom_height": [
+          "FLOAT",
+          {
+            "default": 0.0,
+            "max": 4096.0,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "只在预设选 custom 时用。"
+          }
+        ],
+        "custom_width": [
+          "FLOAT",
+          {
+            "default": 0.0,
+            "max": 4096.0,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "只在预设选 custom 时用。默认单位是厘米，切到像素就填像素。"
+          }
+        ],
+        "dpi": [
+          "INT",
+          {
+            "default": 300,
+            "max": 2000,
+            "min": 72,
+            "step": 1,
+            "tooltip": "一英寸算多少像素。打印通用 300；600 出的文件更清晰，尺寸也翻倍。"
+          }
+        ],
+        "eye_line": [
+          "FLOAT",
+          {
+            "default": 0.38,
+            "max": 0.6,
+            "min": 0.2,
+            "step": 0.01,
+            "tooltip": "眼睛连线在裁剪框里的位置（从顶边往下算的比例）。0.38 留出的头顶空间最标准。"
+          }
+        ],
+        "face_pick": [
+          [
+            "center",
+            "largest"
+          ],
+          {
+            "default": "center",
+            "tooltip": "画面里有多张脸时取哪张：离画面中心最近的，还是面积最大的。"
+          }
+        ],
+        "face_ratio": [
+          "FLOAT",
+          {
+            "default": 0.42,
+            "max": 0.9,
+            "min": 0.15,
+            "step": 0.01,
+            "tooltip": "人脸轮廓占裁剪宽的比例。0.42 是标准证件照，调大就更紧。轮廓是耳到耳、比脸颊宽，所以这个数看着偏小。"
+          }
+        ],
+        "fill_color": [
+          "STRING",
+          {
+            "default": "#364254",
+            "tooltip": "只在填充方式选 custom 时用。支持 #RRGGBB、#ABC、white 这类颜色名、128,128,128，或 0.5。"
+          }
+        ],
+        "fill_mode": [
+          [
+            "border",
+            "custom"
+          ],
+          {
+            "default": "border",
+            "tooltip": "补出来的像素从哪儿取色：border 取画面自己的边缘（edge，每边一个颜色，接缝跟着背景走）；custom 用下面的颜色。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {
+            "tooltip": "要裁的人像。批量输入逐帧处理。"
+          }
+        ],
+        "max_side": [
+          "INT",
+          {
+            "default": 2000,
+            "max": 8192,
+            "min": 0,
+            "step": 64,
+            "tooltip": "只在检测时缩小图片，大图更快、小脸也找得到。裁剪本身始终取全分辨率原图。填 0 关闭缩小。"
+          }
+        ],
+        "preset": [
+          [
+            "1inch",
+            "1inch_large",
+            "2inch_small",
+            "2inch",
+            "2inch_large",
+            "3inch",
+            "5inch",
+            "6inch",
+            "id_card",
+            "driver_license",
+            "japan_visa",
+            "us_visa",
+            "postgrad_exam",
+            "id_card_digital",
+            "mandarin_exam",
+            "teacher_exam",
+            "nurse_exam",
+            "judicial_exam",
+            "medical_exam",
+            "custom"
+          ],
+          {
+            "default": "1inch",
+            "tooltip": "标准尺寸。选了预设就忽略下面四个尺寸控件；custom 才用它们。按像素给的预设自带 DPI —— 358×441 的电子证件照按定义就是 350 dpi。"
+          }
+        ],
+        "unit": [
+          [
+            "cm",
+            "px"
+          ],
+          {
+            "default": "cm",
+            "tooltip": "厘米：像素 = 厘米 / 2.54 × DPI。像素：填的就是像素。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE",
+        "MASK",
+        "BOOLEAN",
+        "INT",
+        "IMAGE"
+      ],
+      "output_name": [
+        "image",
+        "mask",
+        "filled",
+        "dpi",
+        "guide"
+      ],
+      "output_tooltips": [
+        "裁成目标尺寸的人像。输入带透明时 keep 模式输出 RGBA，否则 RGB。",
+        "补出来的像素标 1，取自原图的标 0。",
+        "有任何一帧需要补像素时为真。",
+        "实际用到的 dpi —— 像素预设会覆盖控件值。",
+        "在原图上画好脸框、眼线和裁剪框的示意图。"
+      ],
+      "schema": "v3"
+    },
+    "QG_IDPhotoOutfit": {
+      "category": "QG 工具",
+      "description": "证件照服装/发型模板选择：节点面板里浏览缩略图、搜索、点选模板，选中模板的服装/发型提示词写进提示词控件输出给下游（可直接接 QG_IDPhotoParams 之类）。插件自带 7 个分类 200 张内置模板（女士/男士/女童/男童/老年服装 + 女士/男士发型，均配提示词），开箱即用；还可往 ComfyUI/models/id_photo/ 放自己的分类或补图，两边合并显示。",
+      "display_name": "",
+      "hidden": {
+        "unique_id": "UNIQUE_ID"
+      },
+      "input_order": [
+        "style",
+        "prompt_output"
+      ],
+      "inputs": {
+        "prompt_output": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": true
+          }
+        ],
+        "style": [
+          [
+            "1. 服装_女士",
+            "2. 服装_男士",
+            "3. 服装_女童",
+            "4. 服装_男童",
+            "5. 服装_老年",
+            "6. 发型_女士",
+            "7. 发型_男士"
+          ],
+          {}
+        ]
+      },
+      "output": [
+        "STRING"
+      ],
+      "output_name": [
+        "提示词"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_IDPhotoParams": {
+      "category": "QG 工具",
+      "description": "证件照的「要什么」：尺寸预设、背景底色、渐变方式、打印 dpi。输出一路参数给抠图换背景节点，另外把算好的像素宽高与 dpi 单独引出来，排版节点的 photo_dpi 可以直接接。",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "preset",
+        "bg_color",
+        "bg_custom",
+        "bg_color_2",
+        "render",
+        "dpi",
+        "custom_width",
+        "custom_height"
+      ],
+      "inputs": {
+        "bg_color": [
+          [
+            "white",
+            "blue",
+            "darkblue",
+            "red",
+            "lightblue",
+            "gray",
+            "custom"
+          ],
+          {
+            "default": "blue",
+            "tooltip": "背景主色。想要别的颜色选 custom，在旁边填 #RRGGBB。"
+          }
+        ],
+        "bg_color_2": [
+          [
+            "white",
+            "blue",
+            "darkblue",
+            "red",
+            "lightblue",
+            "gray"
+          ],
+          {
+            "default": "darkblue",
+            "tooltip": "渐变背景的第二色，纯色渲染时忽略。"
+          }
+        ],
+        "bg_custom": [
+          "STRING",
+          {
+            "default": "",
+            "tooltip": "只有背景颜色选 custom 时才用。填 #438edb 这种色值，留空则退回蓝色。"
+          }
+        ],
+        "custom_height": [
+          "FLOAT",
+          {
+            "default": 4.9,
+            "max": 4096.0,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "只有大小选 custom 时才用，单位厘米。"
+          }
+        ],
+        "custom_width": [
+          "FLOAT",
+          {
+            "default": 3.5,
+            "max": 4096.0,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "只有大小选 custom 时才用，单位厘米 —— 要按像素出图就挑对应像素的预设，别在这里填像素数。"
+          }
+        ],
+        "dpi": [
+          "INT",
+          {
+            "default": 300,
+            "max": 2000,
+            "min": 72,
+            "step": 1,
+            "tooltip": "打印分辨率。300 是冲印标准，600 给的是双倍像素。"
+          }
+        ],
+        "preset": [
+          [
+            "1inch",
+            "1inch_large",
+            "2inch_small",
+            "2inch",
+            "2inch_large",
+            "3inch",
+            "5inch",
+            "6inch",
+            "id_card",
+            "driver_license",
+            "japan_visa",
+            "us_visa",
+            "postgrad_exam",
+            "id_card_digital",
+            "mandarin_exam",
+            "teacher_exam",
+            "nurse_exam",
+            "judicial_exam",
+            "medical_exam",
+            "custom"
+          ],
+          {
+            "default": "1inch",
+            "tooltip": "成品尺寸。按像素给的预设（358x441 这类）自带 DPI，会覆盖下面的 dpi。"
+          }
+        ],
+        "render": [
+          [
+            "pure",
+            "vertical",
+            "radial"
+          ],
+          {
+            "default": "pure",
+            "tooltip": "pure 纯色 / vertical 上下渐变（主色在上）/ radial 中心渐变（中心主色，四角第二色）。"
+          }
+        ]
+      },
+      "output": [
+        "QG_IDPHOTO_PARAMS",
+        "INT",
+        "INT",
+        "INT",
+        "STRING"
+      ],
+      "output_name": [
+        "params",
+        "width",
+        "height",
+        "dpi",
+        "color_text"
+      ],
+      "output_tooltips": [
+        "连给抠图换背景节点的 params 输入。",
+        "算好的成品像素宽 —— custom 尺寸也按 dpi 换算过了。",
+        "算好的成品像素高。",
+        "实际用到的 dpi，像素预设会覆盖控件里的值。",
+        "主背景色的 #RRGGBB 文本（渐变时取第一色），可直接连给取色/颜色节点。"
+      ],
+      "schema": "v3"
+    },
+    "QG_IDPhotoPrompt": {
+      "category": "QG 工具",
+      "description": "Build one Chinese ID-photo portrait prompt from thirteen dropdowns (composition, nationality, gender, body shape, hair colour, hairstyle, clothing colour, clothing style, accessory, makeup, expression, background, extra accessory). Each dropdown can be turned off ('none') or set to 'random'; the seed makes the random pick reproducible. Combo values are stable ASCII keys and the Chinese labels are display-only, so renaming a label never breaks a saved workflow. Randomness is private to this node and derived per dimension, so it cannot disturb other nodes' random state. Wire the STRING output into a text encoder or into an ID-photo parameter node.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "composition",
+        "nationality",
+        "gender",
+        "body_shape",
+        "hair_color",
+        "hairstyle",
+        "clothing_color",
+        "clothing_style",
+        "accessory",
+        "makeup",
+        "expression",
+        "background_color",
+        "extra_accessory",
+        "seed"
+      ],
+      "inputs": {
+        "accessory": [
+          [
+            "none",
+            "random",
+            "accessory_01",
+            "accessory_02",
+            "accessory_03",
+            "accessory_04",
+            "accessory_05",
+            "accessory_06",
+            "accessory_07"
+          ],
+          {
+            "default": "random",
+            "tooltip": "accessory：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "background_color": [
+          [
+            "none",
+            "random",
+            "background_color_01",
+            "background_color_02",
+            "background_color_03",
+            "background_color_04",
+            "background_color_05",
+            "background_color_06",
+            "background_color_07",
+            "background_color_08",
+            "background_color_09",
+            "background_color_10",
+            "background_color_11",
+            "background_color_12",
+            "background_color_13",
+            "background_color_14",
+            "background_color_15",
+            "background_color_16",
+            "background_color_17",
+            "background_color_18",
+            "background_color_19",
+            "background_color_20",
+            "background_color_21",
+            "background_color_22",
+            "background_color_23",
+            "background_color_24",
+            "background_color_25",
+            "background_color_26",
+            "background_color_27",
+            "background_color_28",
+            "background_color_29",
+            "background_color_30",
+            "background_color_31",
+            "background_color_32",
+            "background_color_33",
+            "background_color_34",
+            "background_color_35",
+            "background_color_36",
+            "background_color_37"
+          ],
+          {
+            "default": "background_color_01",
+            "tooltip": "background_color：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "body_shape": [
+          [
+            "none",
+            "random",
+            "body_shape_01",
+            "body_shape_02",
+            "body_shape_03",
+            "body_shape_04",
+            "body_shape_05",
+            "body_shape_06",
+            "body_shape_07"
+          ],
+          {
+            "default": "body_shape_03",
+            "tooltip": "body_shape：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "clothing_color": [
+          [
+            "none",
+            "random",
+            "clothing_color_01",
+            "clothing_color_02",
+            "clothing_color_03",
+            "clothing_color_04",
+            "clothing_color_05",
+            "clothing_color_06",
+            "clothing_color_07",
+            "clothing_color_08",
+            "clothing_color_09",
+            "clothing_color_10",
+            "clothing_color_11",
+            "clothing_color_12",
+            "clothing_color_13",
+            "clothing_color_14",
+            "clothing_color_15",
+            "clothing_color_16",
+            "clothing_color_17",
+            "clothing_color_18",
+            "clothing_color_19",
+            "clothing_color_20",
+            "clothing_color_21",
+            "clothing_color_22",
+            "clothing_color_23",
+            "clothing_color_24",
+            "clothing_color_25",
+            "clothing_color_26",
+            "clothing_color_27",
+            "clothing_color_28",
+            "clothing_color_29",
+            "clothing_color_30",
+            "clothing_color_31",
+            "clothing_color_32",
+            "clothing_color_33",
+            "clothing_color_34",
+            "clothing_color_35",
+            "clothing_color_36"
+          ],
+          {
+            "default": "none",
+            "tooltip": "clothing_color：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "clothing_style": [
+          [
+            "none",
+            "random",
+            "clothing_style_01",
+            "clothing_style_02",
+            "clothing_style_03",
+            "clothing_style_04",
+            "clothing_style_05",
+            "clothing_style_06",
+            "clothing_style_07",
+            "clothing_style_08",
+            "clothing_style_09",
+            "clothing_style_10",
+            "clothing_style_11",
+            "clothing_style_12",
+            "clothing_style_13",
+            "clothing_style_14",
+            "clothing_style_15",
+            "clothing_style_16",
+            "clothing_style_17",
+            "clothing_style_18",
+            "clothing_style_19",
+            "clothing_style_20",
+            "clothing_style_21",
+            "clothing_style_22",
+            "clothing_style_23",
+            "clothing_style_24",
+            "clothing_style_25",
+            "clothing_style_26",
+            "clothing_style_27",
+            "clothing_style_28",
+            "clothing_style_29",
+            "clothing_style_30",
+            "clothing_style_31",
+            "clothing_style_32",
+            "clothing_style_33"
+          ],
+          {
+            "default": "random",
+            "tooltip": "clothing_style：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "composition": [
+          [
+            "none",
+            "random",
+            "composition_01",
+            "composition_02",
+            "composition_03",
+            "composition_04",
+            "composition_05"
+          ],
+          {
+            "default": "composition_01",
+            "tooltip": "composition：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "expression": [
+          [
+            "none",
+            "random",
+            "expression_01",
+            "expression_02",
+            "expression_03",
+            "expression_04",
+            "expression_05",
+            "expression_06"
+          ],
+          {
+            "default": "random",
+            "tooltip": "expression：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "extra_accessory": [
+          [
+            "none",
+            "random",
+            "extra_accessory_01",
+            "extra_accessory_02",
+            "extra_accessory_03",
+            "extra_accessory_04",
+            "extra_accessory_05",
+            "extra_accessory_06",
+            "extra_accessory_07",
+            "extra_accessory_08",
+            "extra_accessory_09"
+          ],
+          {
+            "default": "none",
+            "tooltip": "extra_accessory：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "gender": [
+          [
+            "none",
+            "random",
+            "gender_01",
+            "gender_02",
+            "gender_03",
+            "gender_04",
+            "gender_05",
+            "gender_06",
+            "gender_07",
+            "gender_08",
+            "gender_09",
+            "gender_10",
+            "gender_11"
+          ],
+          {
+            "default": "gender_01",
+            "tooltip": "gender：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "hair_color": [
+          [
+            "none",
+            "random",
+            "hair_color_01",
+            "hair_color_02",
+            "hair_color_03",
+            "hair_color_04",
+            "hair_color_05",
+            "hair_color_06",
+            "hair_color_07",
+            "hair_color_08",
+            "hair_color_09",
+            "hair_color_10",
+            "hair_color_11",
+            "hair_color_12",
+            "hair_color_13",
+            "hair_color_14",
+            "hair_color_15",
+            "hair_color_16",
+            "hair_color_17",
+            "hair_color_18",
+            "hair_color_19",
+            "hair_color_20",
+            "hair_color_21",
+            "hair_color_22",
+            "hair_color_23"
+          ],
+          {
+            "default": "hair_color_06",
+            "tooltip": "hair_color：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "hairstyle": [
+          [
+            "none",
+            "random",
+            "hairstyle_01",
+            "hairstyle_02",
+            "hairstyle_03",
+            "hairstyle_04",
+            "hairstyle_05",
+            "hairstyle_06",
+            "hairstyle_07",
+            "hairstyle_08",
+            "hairstyle_09",
+            "hairstyle_10",
+            "hairstyle_11",
+            "hairstyle_12",
+            "hairstyle_13",
+            "hairstyle_14",
+            "hairstyle_15",
+            "hairstyle_16",
+            "hairstyle_17",
+            "hairstyle_18",
+            "hairstyle_19",
+            "hairstyle_20",
+            "hairstyle_21",
+            "hairstyle_22"
+          ],
+          {
+            "default": "random",
+            "tooltip": "hairstyle：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "makeup": [
+          [
+            "none",
+            "random",
+            "makeup_01",
+            "makeup_02",
+            "makeup_03",
+            "makeup_04",
+            "makeup_05",
+            "makeup_06",
+            "makeup_07",
+            "makeup_08",
+            "makeup_09",
+            "makeup_10",
+            "makeup_11",
+            "makeup_12",
+            "makeup_13",
+            "makeup_14",
+            "makeup_15",
+            "makeup_16"
+          ],
+          {
+            "default": "random",
+            "tooltip": "makeup：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "nationality": [
+          [
+            "none",
+            "random",
+            "nationality_01",
+            "nationality_02",
+            "nationality_03",
+            "nationality_04",
+            "nationality_05",
+            "nationality_06",
+            "nationality_07",
+            "nationality_08",
+            "nationality_09",
+            "nationality_10",
+            "nationality_11",
+            "nationality_12",
+            "nationality_13",
+            "nationality_14",
+            "nationality_15"
+          ],
+          {
+            "default": "nationality_01",
+            "tooltip": "nationality：选 none 就不写这一项，选 random 按种子随机挑一个。值是固定的英文键，中文只是显示用的标签。"
+          }
+        ],
+        "seed": [
+          "INT",
+          {
+            "default": 0,
+            "max": 18446744073709551615,
+            "min": 0,
+            "step": 1,
+            "tooltip": "选 random 时用的种子。同样的种子加同样的下拉选项，永远出同一句提示词。"
+          }
+        ]
+      },
+      "output": [
+        "STRING"
+      ],
+      "output_name": [
+        "prompt"
+      ],
+      "output_tooltips": [
+        "拼好的中文人像提示词。"
+      ],
+      "schema": "v3"
+    },
+    "QG_IDPhotoSizePicker": {
+      "category": "QG 工具",
+      "description": "证件照尺寸选择：一处选定预设，preset 输出可直接连证件照裁剪、证件照参数等节点的预设输入，同时输出换算好的像素宽高与实际 dpi。",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "preset",
+        "dpi",
+        "custom_width",
+        "custom_height",
+        "unit"
+      ],
+      "inputs": {
+        "custom_height": [
+          "FLOAT",
+          {
+            "default": 4.9,
+            "max": 4096.0,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "只有预设选 custom 时才用。"
+          }
+        ],
+        "custom_width": [
+          "FLOAT",
+          {
+            "default": 3.5,
+            "max": 4096.0,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "只有预设选 custom 时才用。单位由下面的 unit 决定。"
+          }
+        ],
+        "dpi": [
+          "INT",
+          {
+            "default": 300,
+            "max": 2000,
+            "min": 72,
+            "step": 1,
+            "tooltip": "打印分辨率。300 是冲印标准；像素预设自带 dpi，不受这里影响。"
+          }
+        ],
+        "preset": [
+          [
+            "1inch",
+            "1inch_large",
+            "2inch_small",
+            "2inch",
+            "2inch_large",
+            "3inch",
+            "5inch",
+            "6inch",
+            "id_card",
+            "driver_license",
+            "japan_visa",
+            "us_visa",
+            "postgrad_exam",
+            "id_card_digital",
+            "mandarin_exam",
+            "teacher_exam",
+            "nurse_exam",
+            "judicial_exam",
+            "medical_exam",
+            "custom"
+          ],
+          {
+            "default": "1inch",
+            "tooltip": "成品尺寸。按像素给的预设（358x441 这类）自带 DPI，会覆盖下面的 dpi。选 custom 才用自定义宽高。"
+          }
+        ],
+        "unit": [
+          [
+            "cm",
+            "px"
+          ],
+          {
+            "default": "cm",
+            "tooltip": "只有 custom 才用：厘米按 dpi 换算成像素，像素则填多少是多少。标准预设自带的单位不受这里影响。"
+          }
+        ]
+      },
+      "output": [
+        [
+          "1inch",
+          "1inch_large",
+          "2inch_small",
+          "2inch",
+          "2inch_large",
+          "3inch",
+          "5inch",
+          "6inch",
+          "id_card",
+          "driver_license",
+          "japan_visa",
+          "us_visa",
+          "postgrad_exam",
+          "id_card_digital",
+          "mandarin_exam",
+          "teacher_exam",
+          "nurse_exam",
+          "judicial_exam",
+          "medical_exam",
+          "custom"
+        ],
+        "INT",
+        "INT",
+        "INT"
+      ],
+      "output_name": [
+        "preset",
+        "width",
+        "height",
+        "dpi"
+      ],
+      "output_tooltips": [
+        "预设值，连给证件照裁剪 / 证件照参数等节点的预设下拉。",
+        "换算好的成品像素宽。",
+        "换算好的成品像素高。",
+        "实际用到的 dpi —— 按像素给的预设会覆盖控件里的值。"
+      ],
+      "schema": "v3"
+    },
+    "QG_ImageToPrompt": {
+      "category": "QG 工具",
+      "description": "",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "rule",
+        "custom_rule",
+        "custom_rule_content",
+        "user_prompt",
+        "vlm_service",
+        "auto_unload",
+        "seed",
+        "image2",
+        "image3",
+        "image4",
+        "image5",
+        "image6",
+        "image7",
+        "image8",
+        "image9"
+      ],
+      "inputs": {
+        "auto_unload": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "label_off": "Disable",
+            "label_on": "Enable",
+            "tooltip": "反推完立刻把本地 Ollama 的视觉模型请出显存，给后面的采样器腾地方。云端服务忽略这个开关。"
+          }
+        ],
+        "custom_rule": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "label_off": "Disable",
+            "label_on": "Enable",
+            "tooltip": "打开后用下面的「自定义规则」整段替换上面的预设规则（不是追加）。适合固定一种输出格式反复使用。"
+          }
+        ],
+        "custom_rule_content": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": true,
+            "tooltip": "自定义规则内容，只在「自定义规则」打开时生效。写清观察顺序和输出格式，比如「只输出英文标签，逗号分隔，不要句子」。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {
+            "tooltip": "要反推的图片。接 batch 时逐帧独立反推，合成文本用 --- 分隔，第二个输出口给出逐帧结果。"
+          }
+        ],
+        "image2": [
+          "IMAGE",
+          {
+            "tooltip": "可选的额外图片。接入任意一个后，所有已连接的图（含主口 batch 的全部帧）会合并进一次请求，由模型综合描述输出一条结果；只接主口时保持原有行为。前端会随连接自动增减这些口。"
+          }
+        ],
+        "image3": [
+          "IMAGE",
+          {
+            "tooltip": "可选的额外图片。接入任意一个后，所有已连接的图（含主口 batch 的全部帧）会合并进一次请求，由模型综合描述输出一条结果；只接主口时保持原有行为。前端会随连接自动增减这些口。"
+          }
+        ],
+        "image4": [
+          "IMAGE",
+          {
+            "tooltip": "可选的额外图片。接入任意一个后，所有已连接的图（含主口 batch 的全部帧）会合并进一次请求，由模型综合描述输出一条结果；只接主口时保持原有行为。前端会随连接自动增减这些口。"
+          }
+        ],
+        "image5": [
+          "IMAGE",
+          {
+            "tooltip": "可选的额外图片。接入任意一个后，所有已连接的图（含主口 batch 的全部帧）会合并进一次请求，由模型综合描述输出一条结果；只接主口时保持原有行为。前端会随连接自动增减这些口。"
+          }
+        ],
+        "image6": [
+          "IMAGE",
+          {
+            "tooltip": "可选的额外图片。接入任意一个后，所有已连接的图（含主口 batch 的全部帧）会合并进一次请求，由模型综合描述输出一条结果；只接主口时保持原有行为。前端会随连接自动增减这些口。"
+          }
+        ],
+        "image7": [
+          "IMAGE",
+          {
+            "tooltip": "可选的额外图片。接入任意一个后，所有已连接的图（含主口 batch 的全部帧）会合并进一次请求，由模型综合描述输出一条结果；只接主口时保持原有行为。前端会随连接自动增减这些口。"
+          }
+        ],
+        "image8": [
+          "IMAGE",
+          {
+            "tooltip": "可选的额外图片。接入任意一个后，所有已连接的图（含主口 batch 的全部帧）会合并进一次请求，由模型综合描述输出一条结果；只接主口时保持原有行为。前端会随连接自动增减这些口。"
+          }
+        ],
+        "image9": [
+          "IMAGE",
+          {
+            "tooltip": "可选的额外图片。接入任意一个后，所有已连接的图（含主口 batch 的全部帧）会合并进一次请求，由模型综合描述输出一条结果；只接主口时保持原有行为。前端会随连接自动增减这些口。"
+          }
+        ],
+        "rule": [
+          [
+            "扩写-通用",
+            "润色-精炼",
+            "扩写-细节质感",
+            "改写-英文",
+            "像素级描述",
+            "Tag 标签流",
+            "自然语言短描述",
+            "图像编辑指令",
+            "视频动态提示词",
+            "像素级描述（by:阿丹）"
+          ],
+          {
+            "default": "像素级描述",
+            "tooltip": "反推规则，来自 设置 → QG 工具 → 提示词规则。不同规则观察的重点和成文格式完全不同：像素级描述出长段落，Tag 标签流出逗号标签，图像编辑指令配合 user prompt 出改动指令。想改措辞或加一条新规则，去设置面板里改，这里会自动跟着变。"
+          }
+        ],
+        "seed": [
+          "INT",
+          {
+            "control_after_generate": true,
+            "default": 0,
+            "max": 18446744073709551615,
+            "min": 0,
+            "tooltip": "不影响确定性，只控制节点要不要重跑。固定时同一张图复用上次结果、不重复扣费；切成 randomize 就每跑一次重新反推，用来换一种措辞。"
+          }
+        ],
+        "user_prompt": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": true,
+            "tooltip": "附加要求，会拼在规则后面一起发给模型。比如「重点描述服装材质」「这是要换成夜景」。「图像编辑指令」规则靠它说明要改什么。"
+          }
+        ],
+        "vlm_service": [
+          [
+            "智谱/glm-4.6v-flash",
+            "智谱/glm-4.5v",
+            "智谱/glm-4v-flash",
+            "智谱/glm-4v-plus",
+            "通义/qwen3-vl-plus",
+            "通义/qwen-vl-max-latest",
+            "通义/qwen-vl-plus-latest",
+            "通义/qwen2.5-vl-72b-instruct",
+            "硅基/Qwen/Qwen2.5-VL-7B-Instruct",
+            "OpenRouter/openai/gpt-4o-mini",
+            "OpenRouter/google/gemini-2.5-flash",
+            "OpenRouter/qwen/qwen2.5-vl-72b-instruct",
+            "Ollama/qwen2.5vl:7b",
+            "Ollama/llama3.2-vision:11b",
+            "Ollama/llava:7b"
+          ],
+          {
+            "default": "智谱/glm-4.6v-flash",
+            "tooltip": "用哪家的视觉模型。列表是「服务商/模型」：地址与 Key 取自 设置 → QG 工具 → API 服务商，节点上只选名字。想用清单外的模型，就在设置面板里加一个服务商条目，填上模型名，它会出现在这里。"
+          }
+        ]
+      },
+      "output": [
+        "STRING",
+        "STRING"
+      ],
+      "output_name": [
+        "提示词输出",
+        "提示词列表"
+      ],
+      "output_tooltips": [
+        "反推得到的提示词；batch 时是各帧结果用 --- 连接。",
+        "逐帧结果列表；单张时只有一个元素。"
+      ],
+      "schema": "v3"
+    },
+    "QG_MarriageCloth": {
+      "category": "QG 工具",
+      "description": "Wedding registration outfit reference: pick one garment photo (index 1..N, 0 = plain colour) and output it as an IMAGE for image-to-image. Built-in library ships with the pack; extra photos go in ComfyUI/models/marriage_cloth/. Non-square sources are letterboxed instead of being squashed.",
+      "display_name": "",
+      "hidden": {
+        "cloth_name": "STRING",
+        "unique_id": "UNIQUE_ID"
+      },
+      "input_order": [
+        "image_index",
+        "resize_mode",
+        "target_width",
+        "target_height",
+        "pad_color"
+      ],
+      "inputs": {
+        "image_index": [
+          "INT",
+          {
+            "default": 1,
+            "display": "number",
+            "max": 999,
+            "min": 0,
+            "step": 1,
+            "tooltip": "1..N 按扫描顺序取一张照片，0 输出纯色板。上限 N 显示在节点面板上。"
+          }
+        ],
+        "pad_color": [
+          "STRING",
+          {
+            "default": "#6c1e27",
+            "tooltip": "纯色板和 fit_pad 补边用的颜色。支持 #RRGGBB、#ABC 或颜色名。"
+          }
+        ],
+        "resize_mode": [
+          [
+            "fit_pad",
+            "stretch",
+            "original"
+          ],
+          {
+            "default": "fit_pad",
+            "tooltip": "fit_pad：保持比例，其余补边。stretch：拉满画框（可能变形）。original：完全不缩放。"
+          }
+        ],
+        "target_height": [
+          "INT",
+          {
+            "default": 512,
+            "max": 8192,
+            "min": 64,
+            "step": 8,
+            "tooltip": "输出高度（像素，original 模式忽略）。"
+          }
+        ],
+        "target_width": [
+          "INT",
+          {
+            "default": 1024,
+            "max": 8192,
+            "min": 64,
+            "step": 8,
+            "tooltip": "输出宽度（像素，original 模式忽略）。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "output_name": [
+        "image"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_MaskByName": {
+      "category": "QG 工具",
+      "description": "",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "checkpoint",
+        "name",
+        "several",
+        "grow",
+        "soften",
+        "if_nothing",
+        "preview",
+        "drop_small",
+        "small_size",
+        "threshold",
+        "fill_holes",
+        "free_vram"
+      ],
+      "inputs": {
+        "checkpoint": [
+          [
+            "sam3.1_multiplex_fp16.safetensors"
+          ],
+          {
+            "default": "sam3.1_multiplex_fp16.safetensors",
+            "tooltip": "SAM 3 检查点：sam3.1_multiplex_fp16.safetensors（放 models/checkpoints，或 extra_model_paths.yaml 里配置的 checkpoints 目录）。节点内部加载，无需检查点加载器；文件里的文字读取器负责读名称，无需单独的 CLIP。"
+          }
+        ],
+        "drop_small": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "tooltip": "剔除搜索偶尔在目标旁边留下的零碎小白斑——蒙版里独立、不属于目标的小岛。面积最大的一块永远保留。"
+          }
+        ],
+        "fill_holes": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "填补完全位于蒙版内部的空隙（分割在头发、布料上常留的洞）。开启后得到实心形状。"
+          }
+        ],
+        "free_vram": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "搜索结束后立刻把 SAM 3 移出显存。后面还要加载大模型的工作流建议开启；关闭则下一次搜索稍快。"
+          }
+        ],
+        "grow": [
+          "INT",
+          {
+            "default": 0,
+            "max": 512,
+            "min": 0,
+            "step": 1,
+            "tooltip": "蒙版向外扩多少像素。0 保持精确轮廓。"
+          }
+        ],
+        "if_nothing": [
+          [
+            "stop the run",
+            "empty mask"
+          ],
+          {
+            "default": "stop the run",
+            "tooltip": "没有任何匹配时怎么办。终止运行：工作流在此停止并给出提示，本节点之后一律不跑。空蒙版：继续运行，输出一张全黑蒙版。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {
+            "tooltip": "要搜索的图片。"
+          }
+        ],
+        "name": [
+          "STRING",
+          {
+            "default": "the person",
+            "multiline": false,
+            "tooltip": "要找什么，几个普通词即可，如「那只狗」「红色夹克」。要找多个物体就用逗号隔开。"
+          }
+        ],
+        "preview": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "tooltip": "在节点上显示染色+描边的找到区域。关掉可省去写临时预览文件。"
+          }
+        ],
+        "several": [
+          [
+            "all matches",
+            "largest only"
+          ],
+          {
+            "default": "all matches",
+            "tooltip": "匹配到多个物体时：全部合并成一个蒙版，或只取面积最大的那个。"
+          }
+        ],
+        "small_size": [
+          "FLOAT",
+          {
+            "default": 5.0,
+            "max": 50.0,
+            "min": 0.1,
+            "step": 0.5,
+            "tooltip": "多小的一块算零碎噪点：以最大块面积的百分比计。仅在「剔除碎块」开启时生效。"
+          }
+        ],
+        "soften": [
+          "FLOAT",
+          {
+            "default": 0.0,
+            "max": 100.0,
+            "min": 0.0,
+            "step": 0.5,
+            "tooltip": "蒙版边缘软化多少像素。0 保持硬边。"
+          }
+        ],
+        "threshold": [
+          "FLOAT",
+          {
+            "default": 0.7,
+            "max": 0.95,
+            "min": 0.05,
+            "step": 0.05,
+            "tooltip": "SAM 3 判定「匹配」所需的最低确信度。小物体被漏掉就调低；把不是目标的东西框进来了就调高。"
+          }
+        ]
+      },
+      "output": [
+        "MASK",
+        "IMAGE",
+        "INT"
+      ],
+      "output_name": [
+        "mask",
+        "cut_out",
+        "found"
+      ],
+      "output_tooltips": [
+        "目标所在处为白。每张图一张遮罩。",
+        "除目标外全部透明的图（RGBA）。",
+        "第一张图里命中了几处。"
+      ],
+      "schema": "v3"
+    },
+    "QG_MaskToSeg": {
+      "category": "QG 工具",
+      "description": "Converts a ComfyUI MASK into the pack's own QG_SEGS: each connected region becomes one segment with bbox, label, score and mask. Independent of Impact-Pack; batch masks are combined by pixel maximum first.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "mask",
+        "combine",
+        "crop_factor",
+        "bbox_fill",
+        "drop_size",
+        "is_contour"
+      ],
+      "inputs": {
+        "bbox_fill": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "label_off": "不填充",
+            "label_on": "填充",
+            "tooltip": "填充 BBox：把每段外接矩形范围填成实心遮罩，适合做整块区域处理。"
+          }
+        ],
+        "combine": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "label_off": "逐区域分段",
+            "label_on": "合并为一段",
+            "tooltip": "合并为一段：整张遮罩只出一个段。逐区域分段：每个独立连通区域各出一段。"
+          }
+        ],
+        "crop_factor": [
+          "FLOAT",
+          {
+            "default": 3.0,
+            "max": 100.0,
+            "min": 1.0,
+            "step": 0.1,
+            "tooltip": "裁剪系数：记入段的元数据，表示裁剪框相对外接框的放大倍数；本节点不裁图。"
+          }
+        ],
+        "drop_size": [
+          "INT",
+          {
+            "default": 10,
+            "max": 16384,
+            "min": 1,
+            "step": 1,
+            "tooltip": "最小尺寸：外接框宽或高不超过该像素数的段丢弃，过滤掉噪点小块。"
+          }
+        ],
+        "is_contour": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "label_off": "保留原遮罩",
+            "label_on": "填充轮廓",
+            "tooltip": "填充轮廓：用连通域实心轮廓当段遮罩；关闭则与原遮罩相乘，保留原始灰度与镂空。"
+          }
+        ],
+        "mask": [
+          "MASK",
+          {
+            "tooltip": "输入遮罩，支持 [H,W] 单张或 [N,H,W] 批次；批次先逐像素取最大值合成一张再分段。"
+          }
+        ]
+      },
+      "output": [
+        "QG_SEGS"
+      ],
+      "output_name": [
+        "segs"
+      ],
+      "output_tooltips": [
+        "自造 QG_SEGS 容器：每个连通区域一段，带框、标签、打分与遮罩；可接 QG 遮罩次序过滤等本包下游。"
+      ],
+      "schema": "v3"
+    },
+    "QG_MaskTopExpand": {
+      "category": "QG 工具",
+      "description": "Adds a rectangular cap above the highest point of a mask, so an outpaint node has room to grow hair upwards. Every frame of a batch is handled, the rectangle can be feathered, and by default it is merged with the original mask instead of replacing it.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "mask",
+        "expand_x",
+        "expand_y",
+        "center_mode",
+        "feather",
+        "keep_original"
+      ],
+      "inputs": {
+        "center_mode": [
+          [
+            "top_center",
+            "bbox_center",
+            "mask_center"
+          ],
+          {
+            "default": "top_center",
+            "tooltip": "top_center：顶边那一行的中位横坐标。bbox_center：遮罩外框的中心。mask_center：质心。"
+          }
+        ],
+        "expand_x": [
+          "INT",
+          {
+            "default": 50,
+            "max": 4096,
+            "min": 0,
+            "step": 1,
+            "tooltip": "半宽（像素）：矩形横向范围是中心点 ± 这个值。"
+          }
+        ],
+        "expand_y": [
+          "INT",
+          {
+            "default": 100,
+            "max": 4096,
+            "min": 0,
+            "step": 1,
+            "tooltip": "矩形在遮罩最高像素之上再往上走多少。"
+          }
+        ],
+        "feather": [
+          "INT",
+          {
+            "default": 0,
+            "max": 256,
+            "min": 0,
+            "step": 1,
+            "tooltip": "矩形边缘的高斯模糊半径。0 是硬边。"
+          }
+        ],
+        "keep_original": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "label_off": "Replace",
+            "label_on": "Merge",
+            "tooltip": "合并：与输入遮罩取并集。替换：只输出新矩形。"
+          }
+        ],
+        "mask": [
+          "MASK",
+          {
+            "tooltip": "以这张遮罩的顶边为基准，往外扩出新矩形。"
+          }
+        ]
+      },
+      "output": [
+        "MASK"
+      ],
+      "output_name": [
+        "mask"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_MultiPhotoSheet": {
+      "category": "QG 工具",
+      "description": "",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "paper_w",
+        "paper_h",
+        "dpi",
+        "cols",
+        "margin_cm",
+        "spacing_cm",
+        "fit_to_paper",
+        "bg_color",
+        "border_px",
+        "border_color"
+      ],
+      "inputs": {
+        "bg_color": [
+          "STRING",
+          {
+            "default": "#FFFFFF",
+            "tooltip": "纸张底色，#RGB / #RRGGBB / 颜色名。默认白。"
+          }
+        ],
+        "border_color": [
+          "STRING",
+          {
+            "default": "#000000",
+            "tooltip": "描边颜色，#RGB / #RRGGBB / 颜色名。"
+          }
+        ],
+        "border_px": [
+          "INT",
+          {
+            "default": 0,
+            "max": 50,
+            "min": 0,
+            "step": 1,
+            "tooltip": "每格描边宽度，像素，画在格子内部。0 为不画。"
+          }
+        ],
+        "cols": [
+          "INT",
+          {
+            "default": 3,
+            "max": 20,
+            "min": 1,
+            "step": 1,
+            "tooltip": "每行几人；行数按人数自动算。实际列数不超过人数。"
+          }
+        ],
+        "dpi": [
+          "INT",
+          {
+            "default": 300,
+            "max": 3000,
+            "min": 72,
+            "step": 1,
+            "tooltip": "打印分辨率，纸张厘米 × dpi 决定出图像素。"
+          }
+        ],
+        "fit_to_paper": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "tooltip": "人太多放不下时整体等比缩小格子；关闭则直接报错。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {
+            "tooltip": "多人证件照，每人一帧（batch）。同一人要多张就多放几帧，按帧顺序逐格排。"
+          }
+        ],
+        "margin_cm": [
+          "FLOAT",
+          {
+            "default": 0.5,
+            "max": 10.0,
+            "min": 0.0,
+            "step": 0.05,
+            "tooltip": "四周安全边距，厘米。"
+          }
+        ],
+        "paper_h": [
+          "FLOAT",
+          {
+            "default": 29.7,
+            "max": 100.0,
+            "min": 1.0,
+            "step": 0.1,
+            "tooltip": "纸张高度，厘米。A4 为 29.7。"
+          }
+        ],
+        "paper_w": [
+          "FLOAT",
+          {
+            "default": 21.0,
+            "max": 100.0,
+            "min": 1.0,
+            "step": 0.1,
+            "tooltip": "纸张宽度，厘米。A4 为 21.0。"
+          }
+        ],
+        "spacing_cm": [
+          "FLOAT",
+          {
+            "default": 0.3,
+            "max": 5.0,
+            "min": 0.0,
+            "step": 0.05,
+            "tooltip": "人与人之间的间距，厘米。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE",
+        "INT",
+        "INT",
+        "INT"
+      ],
+      "output_name": [
+        "sheet",
+        "rows",
+        "cols",
+        "count"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_PhotoSheet": {
+      "category": "QG 工具",
+      "description": "Tile one photo across a print-sized sheet: pick paper in centimetres, a dpi, the margin and the gap, and every photo that fits is repeated in a centred grid. Paper, margin and spacing are centimetres; border and font size are pixels - the names say which. Set photo_dpi to the dpi the photo came out of and its pixels read as real centimetres, so a 1 inch portrait prints at 1 inch instead of whatever the sheet's dpi makes of those pixels. A photo larger than the sheet is scaled down to fit (auto-fit, on by default) and the log reports the percentage, rather than failing the run or returning a blank sheet. Every frame of a batch gets its own sheet. Optionally draws corner cut marks in the gutter and a caption under the grid.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "paper_w",
+        "paper_h",
+        "dpi",
+        "margin",
+        "spacing",
+        "border",
+        "cut_marks",
+        "auto_orient",
+        "caption",
+        "font",
+        "font_size",
+        "auto_fit",
+        "photo_dpi"
+      ],
+      "inputs": {
+        "auto_fit": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "label_off": "Error Out",
+            "label_on": "Shrink to Fit",
+            "tooltip": "照片比相纸大时按比例缩小，而不是中止运行。2560×3413 的渲染就是这样装进 5 寸纸的，日志会写缩到百分之多少。关掉就直接报错并给出数字。"
+          }
+        ],
+        "auto_orient": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "label_off": "As Set",
+            "label_on": "Auto",
+            "tooltip": "纸横过来能多放时自动转。选「保持」就按设的纸向。"
+          }
+        ],
+        "border": [
+          "INT",
+          {
+            "default": 0,
+            "max": 40,
+            "min": 0,
+            "step": 1,
+            "tooltip": "每张照片外圈的黑色边框（像素）。它会让照片变大，所以要算进「能放几张」。"
+          }
+        ],
+        "caption": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": false,
+            "tooltip": "印在版面下方的文字，只画在版面上、不写进文件。留空就不印。"
+          }
+        ],
+        "cut_marks": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "label_off": "No Marks",
+            "label_on": "Cut Marks",
+            "tooltip": "每个照片角上的短 L 形裁切标记，画在缝里。间距要大于 0 才画。"
+          }
+        ],
+        "dpi": [
+          "INT",
+          {
+            "default": 350,
+            "max": 1200,
+            "min": 72,
+            "step": 1,
+            "tooltip": "打印分辨率，决定版面有多少像素：12.7 厘米 @350 dpi 就是 1750 像素。"
+          }
+        ],
+        "font": [
+          [
+            "<default>",
+            "NotoSansSC-VF.ttf",
+            "msyh.ttc",
+            "msyhbd.ttc",
+            "simhei.ttf",
+            "simsun.ttc",
+            "simkai.ttf",
+            "simfang.ttf",
+            "Deng.ttf",
+            "AIGDT___.TTF",
+            "AMDT_Symbols.ttf",
+            "AMGDT___.ttf",
+            "ANTQUAB.TTF",
+            "ANTQUABI.TTF",
+            "ANTQUAI.TTF",
+            "ARIALN.TTF",
+            "ARIALNB.TTF",
+            "ARIALNBI.TTF",
+            "ARIALNI.TTF",
+            "ARIALUNI.ttf",
+            "AcadEref.ttf",
+            "Artifakt Element Black Italic.ttf",
+            "Artifakt Element Black.ttf",
+            "Artifakt Element Bold Italic.ttf",
+            "Artifakt Element Bold.ttf",
+            "Artifakt Element Book Italic.ttf",
+            "Artifakt Element Book.ttf",
+            "Artifakt Element Hair Italic.ttf",
+            "Artifakt Element Hair.ttf",
+            "Artifakt Element Heavy Italic.ttf",
+            "Artifakt Element Heavy.ttf",
+            "Artifakt Element Italic.ttf",
+            "Artifakt Element LIght.ttf",
+            "Artifakt Element Light Italic.ttf",
+            "Artifakt Element Medium Italic.ttf",
+            "Artifakt Element Medium.ttf",
+            "Artifakt Element Regular.ttf",
+            "Artifakt Element Thin Italic.ttf",
+            "Artifakt Element Thin.ttf",
+            "BKANT.TTF",
+            "BOOKOS.TTF",
+            "BOOKOSB.TTF",
+            "BOOKOSBI.TTF",
+            "BOOKOSI.TTF",
+            "BSSYM7.TTF",
+            "Bodoni Bd BT Bold Italic.ttf",
+            "Bodoni Bd BT Bold.ttf",
+            "Bodoni Bk BT Book Italic.ttf",
+            "Bodoni Bk BT Book.ttf",
+            "CENTURY.TTF",
+            "Candara.ttf",
+            "Candarab.ttf",
+            "Candarai.ttf",
+            "Candaral.ttf",
+            "Candarali.ttf",
+            "Candaraz.ttf",
+            "Century725 Cn BT.ttf",
+            "Century751 BT Italic.ttf",
+            "Century751 BT Roman.ttf",
+            "Century751 No2 BT Bold Italic.ttf",
+            "Century751 No2 BT Bold.ttf",
+            "Century751 No2 BT Italic.ttf",
+            "Century751 No2 BT Roman.ttf",
+            "Century751 SeBd BT Semi Bold Italic.ttf",
+            "Century751 SeBd BT Semi Bold.ttf",
+            "Clarendon BT Bold.ttf",
+            "Clarendon BT Roman.ttf",
+            "Clarendon Blk BT Black.ttf",
+            "Clarendon Lt BT Light.ttf",
+            "DUBAI-BOLD.TTF",
+            "DUBAI-LIGHT.TTF",
+            "DUBAI-MEDIUM.TTF",
+            "DUBAI-REGULAR.TTF",
+            "DeVinne Txt BT.ttf",
+            "Dengb.ttf",
+            "Dengl.ttf",
+            "Embassy BT.ttf",
+            "EngraversGothic BT.ttf",
+            "Exotc350 Bd BT Bold.ttf",
+            "Exotc350 DmBd BT Demi-Bold.ttf",
+            "FSGB2312.ttf",
+            "FZSTK.TTF",
+            "FZYTK.TTF",
+            "Freehand521 BT.ttf",
+            "Futura Bk BT Book Italic.ttf",
+            "Futura Bk BT Book.ttf",
+            "Futura Md BT Bold Italic.ttf",
+            "Futura Md BT Bold.ttf",
+            "Futura Md BT Medium Italic.ttf",
+            "Futura Md BT Medium.ttf",
+            "GARA.TTF",
+            "GARABD.TTF",
+            "GARAIT.TTF",
+            "GENISO.ttf",
+            "GOTHIC.TTF",
+            "GOTHICB.TTF",
+            "GOTHICBI.TTF",
+            "GOTHICI.TTF",
+            "Gabriola.ttf",
+            "GeoSlab703 Md BT Bold Italic.ttf",
+            "GeoSlab703 Md BT Bold.ttf",
+            "GeoSlab703 Md BT Medium Italic.ttf",
+            "GeoSlab703 Md BT Medium.ttf",
+            "GeoSlab703 MdCn BT Bold.ttf",
+            "GeoSlab703 MdCn BT Medium.ttf",
+            "Geometr212 BkCn BT Book.ttf",
+            "Geometr212 BkCn BT Heavy.ttf",
+            "Geometr415 Blk BT Black.ttf",
+            "Geometr706 BlkCn BT Black.ttf",
+            "HYZYTJ.ttf",
+            "Humanst521 BT Bold Italic.ttf",
+            "Humanst521 BT Bold.ttf",
+            "Humanst521 BT Italic.ttf",
+            "Humanst521 BT Roman.ttf",
+            "Humanst521 Lt BT Light Italic.ttf",
+            "Humanst521 Lt BT Light.ttf",
+            "Humnst777 BT Roman.ttf",
+            "Humnst777 Blk BT Black Italic.ttf",
+            "Humnst777 BlkCn BT Black.ttf",
+            "Humnst777 Cn BT Bold.ttf",
+            "Humnst777 Cn BT.ttf",
+            "Humnst777 Lt BT Light.ttf",
+            "Inkfree.ttf",
+            "KTGB2312.ttf",
+            "Kaufmann BT.ttf",
+            "LEELAWAD.TTF",
+            "LEELAWDB.TTF",
+            "LeelUIsl.ttf",
+            "LeelaUIb.ttf",
+            "LeelawUI.ttf",
+            "LiberationSans-Bold.ttf",
+            "LiberationSans-BoldItalic.ttf",
+            "LiberationSans-Italic.ttf",
+            "LiberationSans-Regular.ttf",
+            "MSUIGHUB.TTF",
+            "MSUIGHUR.TTF",
+            "MTCORSVA.TTF",
+            "MTEXTRA.TTF",
+            "Mingliu.ttf",
+            "News701 BT Bold.ttf",
+            "News701 BT Italic.ttf",
+            "News706 BT Bold.ttf",
+            "NewsGoth BT Bold Italic.ttf",
+            "NewsGoth BT Bold.ttf",
+            "NewsGoth BT Italic.ttf",
+            "NewsGoth BT Roman.ttf",
+            "NewsGoth Lt BT Light.ttf",
+            "Nirmala.ttc",
+            "NotoSerifSC-VF.ttf",
+            "OCR-A BT.ttf",
+            "OCR-B 10 BT.ttf",
+            "REFSAN.TTF",
+            "REFSPCL.TTF",
+            "SIMLI.TTF",
+            "SIMYOU.ttf",
+            "STCAIYUN.TTF",
+            "STFANGSO.TTF",
+            "STHUPO.TTF",
+            "STKAITI.TTF",
+            "STLITI.TTF",
+            "STSONG.TTF",
+            "STXIHEI.ttf",
+            "STXINGKA.TTF",
+            "STXINWEI.TTF",
+            "STZHONGS.TTF",
+            "SansSerifCollection.ttf",
+            "Schadow BT Bold.ttf",
+            "Schadow BT Roman.ttf",
+            "SegUIVar.ttf",
+            "SegoeIcons.ttf",
+            "SimsunExtG.ttf",
+            "SitkaVF-Italic.ttf",
+            "SitkaVF.ttf",
+            "Square721 BT Bold.ttf",
+            "Square721 BT Roman.ttf",
+            "Square721 Cn BT Bold.ttf",
+            "Square721 Cn BT Roman.ttf",
+            "Swis721 BT Bold Italic.ttf",
+            "Swis721 BT Bold.ttf",
+            "Swis721 BT Italic.ttf",
+            "Swis721 BT Roman.ttf",
+            "Swis721 Blk BT Black.ttf",
+            "Swis721 BlkCn BT Black.ttf",
+            "Swis721 Cn BT Bold Italic.ttf",
+            "Swis721 Cn BT Bold.ttf",
+            "Swis721 Cn BT Italic.ttf",
+            "Swis721 Cn BT Roman.ttf",
+            "Swis721 Hv BT Heavy.ttf",
+            "Swis721 Lt BT Light Italic.ttf",
+            "Swis721 Lt BT Light.ttf",
+            "Swis721 LtEx BT Light.ttf",
+            "Swis721 WGL4 BT Bold Italic.ttf",
+            "Swis721 WGL4 BT Bold.ttf",
+            "Swis721 WGL4 BT Italic.ttf",
+            "Swis721 WGL4 BT Roman.ttf",
+            "TypoUpright BT.ttf",
+            "WINGDNG2.TTF",
+            "WINGDNG3.TTF",
+            "YuGothB.ttc",
+            "YuGothL.ttc",
+            "YuGothM.ttc",
+            "YuGothR.ttc",
+            "ZWSimpleStroke.ttf",
+            "ZWSpecialSymbols.ttf",
+            "ZWSymbols.ttf",
+            "arial.ttf",
+            "arialbd.ttf",
+            "arialbi.ttf",
+            "ariali.ttf",
+            "ariblk.ttf",
+            "bahnschrift.ttf",
+            "bgothl.ttf",
+            "bgothm.ttf",
+            "calibri.ttf",
+            "calibrib.ttf",
+            "calibrii.ttf",
+            "calibril.ttf",
+            "calibrili.ttf",
+            "calibriz.ttf",
+            "cambria.ttc",
+            "cambriab.ttf",
+            "cambriai.ttf",
+            "cambriaz.ttf",
+            "cityb___.ttf",
+            "comic.ttf",
+            "comicbd.ttf",
+            "comici.ttf",
+            "comicz.ttf",
+            "compi.ttf",
+            "complex_.ttf",
+            "comsc.ttf",
+            "consola.ttf",
+            "consolab.ttf",
+            "consolai.ttf",
+            "consolaz.ttf",
+            "constan.ttf",
+            "constanb.ttf",
+            "constani.ttf",
+            "constanz.ttf",
+            "corbel.ttf",
+            "corbelb.ttf",
+            "corbeli.ttf",
+            "corbell.ttf",
+            "corbelli.ttf",
+            "corbelz.ttf",
+            "counb___.ttf",
+            "cour.ttf",
+            "courbd.ttf",
+            "courbi.ttf",
+            "couri.ttf",
+            "dutch.ttf",
+            "dutchb.ttf",
+            "dutchbi.ttf",
+            "dutcheb.ttf",
+            "dutchi.ttf",
+            "ebrima.ttf",
+            "ebrimabd.ttf",
+            "eurr____.ttf",
+            "eurro___.ttf",
+            "framd.ttf",
+            "framdit.ttf",
+            "gadugi.ttf",
+            "gadugib.ttf",
+            "gdt_____.ttf",
+            "georgia.ttf",
+            "georgiab.ttf",
+            "georgiai.ttf",
+            "georgiaz.ttf",
+            "gothice_.ttf",
+            "gothicg_.ttf",
+            "gothici_.ttf",
+            "greekc__.ttf",
+            "greeks__.ttf",
+            "himalaya.ttf",
+            "impact.ttf",
+            "isocp2__.ttf",
+            "isocp3__.ttf",
+            "isocp___.ttf",
+            "isocpeui.ttf",
+            "isocpeur.ttf",
+            "isoct2__.ttf",
+            "isoct3__.ttf",
+            "isoct___.ttf",
+            "isocteui.ttf",
+            "isocteur.ttf",
+            "italic__.ttf",
+            "italicc_.ttf",
+            "italict_.ttf",
+            "javatext.ttf",
+            "l_10646.ttf",
+            "lucon.ttf",
+            "malgun.ttf",
+            "malgunbd.ttf",
+            "malgunsl.ttf",
+            "marlett.ttf",
+            "micross.ttf",
+            "mingliub.ttc",
+            "mmrtext.ttf",
+            "mmrtextb.ttf",
+            "monbaiti.ttf",
+            "monos.ttf",
+            "monosb.ttf",
+            "monosbi.ttf",
+            "monosi.ttf",
+            "monotxt_.ttf",
+            "msgothic.ttc",
+            "msjh.ttc",
+            "msjhbd.ttc",
+            "msjhl.ttc",
+            "msyhl.ttc",
+            "msyi.ttf",
+            "mtproxy1.ttf",
+            "mtproxy2.ttf",
+            "mtproxy3.ttf",
+            "mtproxy4.ttf",
+            "mtproxy5.ttf",
+            "mtproxy6.ttf",
+            "mtproxy7.ttf",
+            "mtproxy8.ttf",
+            "mtproxy9.ttf",
+            "mvboli.ttf",
+            "ntailu.ttf",
+            "ntailub.ttf",
+            "pala.ttf",
+            "palab.ttf",
+            "palabi.ttf",
+            "palai.ttf",
+            "panroman.ttf",
+            "phagspa.ttf",
+            "phagspab.ttf",
+            "romab___.ttf",
+            "romai___.ttf",
+            "romanc__.ttf",
+            "romand__.ttf",
+            "romans__.ttf",
+            "romant__.ttf",
+            "romantic.ttf",
+            "sanss___.ttf",
+            "sanssb__.ttf",
+            "sanssbo_.ttf",
+            "sansso__.ttf",
+            "scriptc_.ttf",
+            "scripts_.ttf",
+            "segmdl2.ttf",
+            "segoepr.ttf",
+            "segoeprb.ttf",
+            "segoesc.ttf",
+            "segoescb.ttf",
+            "segoeui.ttf",
+            "segoeuib.ttf",
+            "segoeuii.ttf",
+            "segoeuil.ttf",
+            "segoeuisl.ttf",
+            "segoeuiz.ttf",
+            "seguibl.ttf",
+            "seguibli.ttf",
+            "seguiemj.ttf",
+            "seguihis.ttf",
+            "seguili.ttf",
+            "seguisb.ttf",
+            "seguisbi.ttf",
+            "seguisli.ttf",
+            "seguisym.ttf",
+            "simplex_.ttf",
+            "simsunb.ttf",
+            "stylu.ttf",
+            "supef___.ttf",
+            "swiss.ttf",
+            "swissb.ttf",
+            "swissbi.ttf",
+            "swissbo.ttf",
+            "swissc.ttf",
+            "swisscb.ttf",
+            "swisscbi.ttf",
+            "swisscbo.ttf",
+            "swissci.ttf",
+            "swissck.ttf",
+            "swisscki.ttf",
+            "swisscl.ttf",
+            "swisscli.ttf",
+            "swisse.ttf",
+            "swisseb.ttf",
+            "swissek.ttf",
+            "swissel.ttf",
+            "swissi.ttf",
+            "swissk.ttf",
+            "swisski.ttf",
+            "swissko.ttf",
+            "swissl.ttf",
+            "swissli.ttf",
+            "syastro_.ttf",
+            "sylfaen.ttf",
+            "symap___.ttf",
+            "symath__.ttf",
+            "symbol.ttf",
+            "symeteo_.ttf",
+            "symusic_.ttf",
+            "tahoma.ttf",
+            "tahomabd.ttf",
+            "taile.ttf",
+            "taileb.ttf",
+            "techb___.ttf",
+            "techl___.ttf",
+            "technic_.ttf",
+            "times.ttf",
+            "timesbd.ttf",
+            "timesbi.ttf",
+            "timesi.ttf",
+            "trebuc.ttf",
+            "trebucbd.ttf",
+            "trebucbi.ttf",
+            "trebucit.ttf",
+            "txt_____.ttf",
+            "umath.ttf",
+            "verdana.ttf",
+            "verdanab.ttf",
+            "verdanai.ttf",
+            "verdanaz.ttf",
+            "vinet.ttf",
+            "webdings.ttf",
+            "wingding.ttf"
+          ],
+          {
+            "default": "<default>",
+            "tooltip": "文字字体。随包的 OFL 字体 NotoSansSC-VF.ttf 排在最前，能显示中文；内置点阵字体不行，中文会变成方块。"
+          }
+        ],
+        "font_size": [
+          "INT",
+          {
+            "default": 0,
+            "max": 200,
+            "min": 0,
+            "step": 1,
+            "tooltip": "文字大小（像素）。0 完全关闭文字，并把它占的高度让出来。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {
+            "tooltip": "要复制的照片。批量输入每帧各出一版；照片只重复、绝不缩放。"
+          }
+        ],
+        "margin": [
+          "FLOAT",
+          {
+            "default": 0.2,
+            "max": 10.0,
+            "min": 0.0,
+            "step": 0.05,
+            "tooltip": "四边留白（厘米）。打印机一般够不到最后几毫米。"
+          }
+        ],
+        "paper_h": [
+          "FLOAT",
+          {
+            "default": 8.9,
+            "max": 100.0,
+            "min": 1.0,
+            "step": 0.1,
+            "tooltip": "相纸高度（厘米）。"
+          }
+        ],
+        "paper_w": [
+          "FLOAT",
+          {
+            "default": 12.7,
+            "max": 100.0,
+            "min": 1.0,
+            "step": 0.1,
+            "tooltip": "相纸宽度（厘米）。12.7 × 8.9 是 5 寸，10.1 × 15.2 是 6 寸。"
+          }
+        ],
+        "photo_dpi": [
+          "INT",
+          {
+            "default": 0,
+            "max": 2400,
+            "min": 0,
+            "step": 1,
+            "tooltip": "照片渲染时的 DPI，用来把它的像素换算成真实厘米。填 0 就按像素摆。1 寸人像 @600 dpi 是 591×827 像素；在 350 dpi 的纸上不填 600，这些像素只会印成 4.3×6.0 厘米。把证件照节点的 DPI 输出接进来最稳。"
+          }
+        ],
+        "spacing": [
+          "FLOAT",
+          {
+            "default": 0.2,
+            "max": 5.0,
+            "min": 0.0,
+            "step": 0.05,
+            "tooltip": "照片之间的间距（厘米）。裁切标记也画在这条缝里。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE",
+        "INT",
+        "INT",
+        "INT"
+      ],
+      "output_name": [
+        "sheet",
+        "columns",
+        "rows",
+        "total"
+      ],
+      "output_tooltips": [
+        "每输入一帧出一版，尺寸 = 相纸尺寸 × dpi。",
+        "一行能放几张。",
+        "能放几行。",
+        "列 × 行 —— 一版上的份数。"
+      ],
+      "schema": "v3"
+    },
+    "QG_PhotoSheetMixed": {
+      "category": "QG 工具",
+      "description": "Lay one ID photo out on an A5 sheet using one of thirteen fixed layouts: six single-size grids, six two-size mixes (some with rotated photos, one on portrait A5) and one zero-gutter grid. Paper sizes, photo sizes, gutter and top offset are centimetres; border and caption font size are pixels. DPI turns centimetres into sheet pixels. Every frame of a batch gets its own sheet, the border is drawn inside the photo so it cannot overlap its neighbour, and an oversized layout is scaled to fit (or fails with the numbers when fit_to_paper is off). Outputs the sheet, the Chinese layout name and the number of copies. Layout combo values are stable ASCII keys; the Chinese name is display-only.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "layout",
+        "dpi",
+        "border_px",
+        "border_color",
+        "caption",
+        "font",
+        "font_size",
+        "fit_to_paper"
+      ],
+      "inputs": {
+        "border_color": [
+          "STRING",
+          {
+            "default": "#000000",
+            "tooltip": "边框颜色：支持 #RGB、#RRGGBB 或颜色名。填错按黑色处理。"
+          }
+        ],
+        "border_px": [
+          "INT",
+          {
+            "default": 1,
+            "max": 50,
+            "min": 0,
+            "step": 1,
+            "tooltip": "每张照片外圈的边框，单位像素，画在照片内侧，不影响格子位置。"
+          }
+        ],
+        "caption": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": false,
+            "tooltip": "可选：印在版面下方的文字，后面会自动接上版式名。留空就不印，除非设了字号。"
+          }
+        ],
+        "dpi": [
+          "INT",
+          {
+            "default": 300,
+            "max": 3000,
+            "min": 72,
+            "step": 1,
+            "tooltip": "打印分辨率：厘米 × DPI 得到版面像素。照片冲印通用 300 dpi。"
+          }
+        ],
+        "fit_to_paper": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "label_off": "Error Out",
+            "label_on": "Shrink to Fit",
+            "tooltip": "版面放不下时整体等比缩小。关掉就直接报错并给出像素数字，而不是悄悄裁掉。"
+          }
+        ],
+        "font": [
+          [
+            "<default>",
+            "NotoSansSC-VF.ttf",
+            "AIGDT___.TTF",
+            "AMDT_Symbols.ttf",
+            "AMGDT___.ttf",
+            "ANTQUAB.TTF",
+            "ANTQUABI.TTF",
+            "ANTQUAI.TTF",
+            "ARIALN.TTF",
+            "ARIALNB.TTF",
+            "ARIALNBI.TTF",
+            "ARIALNI.TTF",
+            "ARIALUNI.ttf",
+            "AcadEref.ttf",
+            "Artifakt Element Black Italic.ttf",
+            "Artifakt Element Black.ttf",
+            "Artifakt Element Bold Italic.ttf",
+            "Artifakt Element Bold.ttf",
+            "Artifakt Element Book Italic.ttf",
+            "Artifakt Element Book.ttf",
+            "Artifakt Element Hair Italic.ttf",
+            "Artifakt Element Hair.ttf",
+            "Artifakt Element Heavy Italic.ttf",
+            "Artifakt Element Heavy.ttf",
+            "Artifakt Element Italic.ttf",
+            "Artifakt Element LIght.ttf",
+            "Artifakt Element Light Italic.ttf",
+            "Artifakt Element Medium Italic.ttf",
+            "Artifakt Element Medium.ttf",
+            "Artifakt Element Regular.ttf",
+            "Artifakt Element Thin Italic.ttf",
+            "Artifakt Element Thin.ttf",
+            "BKANT.TTF",
+            "BOOKOS.TTF",
+            "BOOKOSB.TTF",
+            "BOOKOSBI.TTF",
+            "BOOKOSI.TTF",
+            "BSSYM7.TTF",
+            "Bodoni Bd BT Bold Italic.ttf",
+            "Bodoni Bd BT Bold.ttf",
+            "Bodoni Bk BT Book Italic.ttf",
+            "Bodoni Bk BT Book.ttf",
+            "CENTURY.TTF",
+            "Candara.ttf",
+            "Candarab.ttf",
+            "Candarai.ttf",
+            "Candaral.ttf",
+            "Candarali.ttf",
+            "Candaraz.ttf",
+            "Century725 Cn BT.ttf",
+            "Century751 BT Italic.ttf",
+            "Century751 BT Roman.ttf",
+            "Century751 No2 BT Bold Italic.ttf",
+            "Century751 No2 BT Bold.ttf",
+            "Century751 No2 BT Italic.ttf",
+            "Century751 No2 BT Roman.ttf",
+            "Century751 SeBd BT Semi Bold Italic.ttf",
+            "Century751 SeBd BT Semi Bold.ttf",
+            "Clarendon BT Bold.ttf",
+            "Clarendon BT Roman.ttf",
+            "Clarendon Blk BT Black.ttf",
+            "Clarendon Lt BT Light.ttf",
+            "DUBAI-BOLD.TTF",
+            "DUBAI-LIGHT.TTF",
+            "DUBAI-MEDIUM.TTF",
+            "DUBAI-REGULAR.TTF",
+            "DeVinne Txt BT.ttf",
+            "Deng.ttf",
+            "Dengb.ttf",
+            "Dengl.ttf",
+            "Embassy BT.ttf",
+            "EngraversGothic BT.ttf",
+            "Exotc350 Bd BT Bold.ttf",
+            "Exotc350 DmBd BT Demi-Bold.ttf",
+            "FSGB2312.ttf",
+            "FZSTK.TTF",
+            "FZYTK.TTF",
+            "Freehand521 BT.ttf",
+            "Futura Bk BT Book Italic.ttf",
+            "Futura Bk BT Book.ttf",
+            "Futura Md BT Bold Italic.ttf",
+            "Futura Md BT Bold.ttf",
+            "Futura Md BT Medium Italic.ttf",
+            "Futura Md BT Medium.ttf",
+            "GARA.TTF",
+            "GARABD.TTF",
+            "GARAIT.TTF",
+            "GENISO.ttf",
+            "GOTHIC.TTF",
+            "GOTHICB.TTF",
+            "GOTHICBI.TTF",
+            "GOTHICI.TTF",
+            "Gabriola.ttf",
+            "GeoSlab703 Md BT Bold Italic.ttf",
+            "GeoSlab703 Md BT Bold.ttf",
+            "GeoSlab703 Md BT Medium Italic.ttf",
+            "GeoSlab703 Md BT Medium.ttf",
+            "GeoSlab703 MdCn BT Bold.ttf",
+            "GeoSlab703 MdCn BT Medium.ttf",
+            "Geometr212 BkCn BT Book.ttf",
+            "Geometr212 BkCn BT Heavy.ttf",
+            "Geometr415 Blk BT Black.ttf",
+            "Geometr706 BlkCn BT Black.ttf",
+            "HYZYTJ.ttf",
+            "Humanst521 BT Bold Italic.ttf",
+            "Humanst521 BT Bold.ttf",
+            "Humanst521 BT Italic.ttf",
+            "Humanst521 BT Roman.ttf",
+            "Humanst521 Lt BT Light Italic.ttf",
+            "Humanst521 Lt BT Light.ttf",
+            "Humnst777 BT Roman.ttf",
+            "Humnst777 Blk BT Black Italic.ttf",
+            "Humnst777 BlkCn BT Black.ttf",
+            "Humnst777 Cn BT Bold.ttf",
+            "Humnst777 Cn BT.ttf",
+            "Humnst777 Lt BT Light.ttf",
+            "Inkfree.ttf",
+            "KTGB2312.ttf",
+            "Kaufmann BT.ttf",
+            "LEELAWAD.TTF",
+            "LEELAWDB.TTF",
+            "LeelUIsl.ttf",
+            "LeelaUIb.ttf",
+            "LeelawUI.ttf",
+            "LiberationSans-Bold.ttf",
+            "LiberationSans-BoldItalic.ttf",
+            "LiberationSans-Italic.ttf",
+            "LiberationSans-Regular.ttf",
+            "MSUIGHUB.TTF",
+            "MSUIGHUR.TTF",
+            "MTCORSVA.TTF",
+            "MTEXTRA.TTF",
+            "Mingliu.ttf",
+            "News701 BT Bold.ttf",
+            "News701 BT Italic.ttf",
+            "News706 BT Bold.ttf",
+            "NewsGoth BT Bold Italic.ttf",
+            "NewsGoth BT Bold.ttf",
+            "NewsGoth BT Italic.ttf",
+            "NewsGoth BT Roman.ttf",
+            "NewsGoth Lt BT Light.ttf",
+            "Nirmala.ttc",
+            "NotoSerifSC-VF.ttf",
+            "OCR-A BT.ttf",
+            "OCR-B 10 BT.ttf",
+            "REFSAN.TTF",
+            "REFSPCL.TTF",
+            "SIMLI.TTF",
+            "SIMYOU.ttf",
+            "STCAIYUN.TTF",
+            "STFANGSO.TTF",
+            "STHUPO.TTF",
+            "STKAITI.TTF",
+            "STLITI.TTF",
+            "STSONG.TTF",
+            "STXIHEI.ttf",
+            "STXINGKA.TTF",
+            "STXINWEI.TTF",
+            "STZHONGS.TTF",
+            "SansSerifCollection.ttf",
+            "Schadow BT Bold.ttf",
+            "Schadow BT Roman.ttf",
+            "SegUIVar.ttf",
+            "SegoeIcons.ttf",
+            "SimsunExtG.ttf",
+            "SitkaVF-Italic.ttf",
+            "SitkaVF.ttf",
+            "Square721 BT Bold.ttf",
+            "Square721 BT Roman.ttf",
+            "Square721 Cn BT Bold.ttf",
+            "Square721 Cn BT Roman.ttf",
+            "Swis721 BT Bold Italic.ttf",
+            "Swis721 BT Bold.ttf",
+            "Swis721 BT Italic.ttf",
+            "Swis721 BT Roman.ttf",
+            "Swis721 Blk BT Black.ttf",
+            "Swis721 BlkCn BT Black.ttf",
+            "Swis721 Cn BT Bold Italic.ttf",
+            "Swis721 Cn BT Bold.ttf",
+            "Swis721 Cn BT Italic.ttf",
+            "Swis721 Cn BT Roman.ttf",
+            "Swis721 Hv BT Heavy.ttf",
+            "Swis721 Lt BT Light Italic.ttf",
+            "Swis721 Lt BT Light.ttf",
+            "Swis721 LtEx BT Light.ttf",
+            "Swis721 WGL4 BT Bold Italic.ttf",
+            "Swis721 WGL4 BT Bold.ttf",
+            "Swis721 WGL4 BT Italic.ttf",
+            "Swis721 WGL4 BT Roman.ttf",
+            "TypoUpright BT.ttf",
+            "WINGDNG2.TTF",
+            "WINGDNG3.TTF",
+            "YuGothB.ttc",
+            "YuGothL.ttc",
+            "YuGothM.ttc",
+            "YuGothR.ttc",
+            "ZWSimpleStroke.ttf",
+            "ZWSpecialSymbols.ttf",
+            "ZWSymbols.ttf",
+            "arial.ttf",
+            "arialbd.ttf",
+            "arialbi.ttf",
+            "ariali.ttf",
+            "ariblk.ttf",
+            "bahnschrift.ttf",
+            "bgothl.ttf",
+            "bgothm.ttf",
+            "calibri.ttf",
+            "calibrib.ttf",
+            "calibrii.ttf",
+            "calibril.ttf",
+            "calibrili.ttf",
+            "calibriz.ttf",
+            "cambria.ttc",
+            "cambriab.ttf",
+            "cambriai.ttf",
+            "cambriaz.ttf",
+            "cityb___.ttf",
+            "comic.ttf",
+            "comicbd.ttf",
+            "comici.ttf",
+            "comicz.ttf",
+            "compi.ttf",
+            "complex_.ttf",
+            "comsc.ttf",
+            "consola.ttf",
+            "consolab.ttf",
+            "consolai.ttf",
+            "consolaz.ttf",
+            "constan.ttf",
+            "constanb.ttf",
+            "constani.ttf",
+            "constanz.ttf",
+            "corbel.ttf",
+            "corbelb.ttf",
+            "corbeli.ttf",
+            "corbell.ttf",
+            "corbelli.ttf",
+            "corbelz.ttf",
+            "counb___.ttf",
+            "cour.ttf",
+            "courbd.ttf",
+            "courbi.ttf",
+            "couri.ttf",
+            "dutch.ttf",
+            "dutchb.ttf",
+            "dutchbi.ttf",
+            "dutcheb.ttf",
+            "dutchi.ttf",
+            "ebrima.ttf",
+            "ebrimabd.ttf",
+            "eurr____.ttf",
+            "eurro___.ttf",
+            "framd.ttf",
+            "framdit.ttf",
+            "gadugi.ttf",
+            "gadugib.ttf",
+            "gdt_____.ttf",
+            "georgia.ttf",
+            "georgiab.ttf",
+            "georgiai.ttf",
+            "georgiaz.ttf",
+            "gothice_.ttf",
+            "gothicg_.ttf",
+            "gothici_.ttf",
+            "greekc__.ttf",
+            "greeks__.ttf",
+            "himalaya.ttf",
+            "impact.ttf",
+            "isocp2__.ttf",
+            "isocp3__.ttf",
+            "isocp___.ttf",
+            "isocpeui.ttf",
+            "isocpeur.ttf",
+            "isoct2__.ttf",
+            "isoct3__.ttf",
+            "isoct___.ttf",
+            "isocteui.ttf",
+            "isocteur.ttf",
+            "italic__.ttf",
+            "italicc_.ttf",
+            "italict_.ttf",
+            "javatext.ttf",
+            "l_10646.ttf",
+            "lucon.ttf",
+            "malgun.ttf",
+            "malgunbd.ttf",
+            "malgunsl.ttf",
+            "marlett.ttf",
+            "micross.ttf",
+            "mingliub.ttc",
+            "mmrtext.ttf",
+            "mmrtextb.ttf",
+            "monbaiti.ttf",
+            "monos.ttf",
+            "monosb.ttf",
+            "monosbi.ttf",
+            "monosi.ttf",
+            "monotxt_.ttf",
+            "msgothic.ttc",
+            "msjh.ttc",
+            "msjhbd.ttc",
+            "msjhl.ttc",
+            "msyh.ttc",
+            "msyhbd.ttc",
+            "msyhl.ttc",
+            "msyi.ttf",
+            "mtproxy1.ttf",
+            "mtproxy2.ttf",
+            "mtproxy3.ttf",
+            "mtproxy4.ttf",
+            "mtproxy5.ttf",
+            "mtproxy6.ttf",
+            "mtproxy7.ttf",
+            "mtproxy8.ttf",
+            "mtproxy9.ttf",
+            "mvboli.ttf",
+            "ntailu.ttf",
+            "ntailub.ttf",
+            "pala.ttf",
+            "palab.ttf",
+            "palabi.ttf",
+            "palai.ttf",
+            "panroman.ttf",
+            "phagspa.ttf",
+            "phagspab.ttf",
+            "romab___.ttf",
+            "romai___.ttf",
+            "romanc__.ttf",
+            "romand__.ttf",
+            "romans__.ttf",
+            "romant__.ttf",
+            "romantic.ttf",
+            "sanss___.ttf",
+            "sanssb__.ttf",
+            "sanssbo_.ttf",
+            "sansso__.ttf",
+            "scriptc_.ttf",
+            "scripts_.ttf",
+            "segmdl2.ttf",
+            "segoepr.ttf",
+            "segoeprb.ttf",
+            "segoesc.ttf",
+            "segoescb.ttf",
+            "segoeui.ttf",
+            "segoeuib.ttf",
+            "segoeuii.ttf",
+            "segoeuil.ttf",
+            "segoeuisl.ttf",
+            "segoeuiz.ttf",
+            "seguibl.ttf",
+            "seguibli.ttf",
+            "seguiemj.ttf",
+            "seguihis.ttf",
+            "seguili.ttf",
+            "seguisb.ttf",
+            "seguisbi.ttf",
+            "seguisli.ttf",
+            "seguisym.ttf",
+            "simfang.ttf",
+            "simhei.ttf",
+            "simkai.ttf",
+            "simplex_.ttf",
+            "simsun.ttc",
+            "simsunb.ttf",
+            "stylu.ttf",
+            "supef___.ttf",
+            "swiss.ttf",
+            "swissb.ttf",
+            "swissbi.ttf",
+            "swissbo.ttf",
+            "swissc.ttf",
+            "swisscb.ttf",
+            "swisscbi.ttf",
+            "swisscbo.ttf",
+            "swissci.ttf",
+            "swissck.ttf",
+            "swisscki.ttf",
+            "swisscl.ttf",
+            "swisscli.ttf",
+            "swisse.ttf",
+            "swisseb.ttf",
+            "swissek.ttf",
+            "swissel.ttf",
+            "swissi.ttf",
+            "swissk.ttf",
+            "swisski.ttf",
+            "swissko.ttf",
+            "swissl.ttf",
+            "swissli.ttf",
+            "syastro_.ttf",
+            "sylfaen.ttf",
+            "symap___.ttf",
+            "symath__.ttf",
+            "symbol.ttf",
+            "symeteo_.ttf",
+            "symusic_.ttf",
+            "tahoma.ttf",
+            "tahomabd.ttf",
+            "taile.ttf",
+            "taileb.ttf",
+            "techb___.ttf",
+            "techl___.ttf",
+            "technic_.ttf",
+            "times.ttf",
+            "timesbd.ttf",
+            "timesbi.ttf",
+            "timesi.ttf",
+            "trebuc.ttf",
+            "trebucbd.ttf",
+            "trebucbi.ttf",
+            "trebucit.ttf",
+            "txt_____.ttf",
+            "umath.ttf",
+            "verdana.ttf",
+            "verdanab.ttf",
+            "verdanai.ttf",
+            "verdanaz.ttf",
+            "vinet.ttf",
+            "webdings.ttf",
+            "wingding.ttf"
+          ],
+          {
+            "default": "<default>",
+            "tooltip": "文字字体。随包的 OFL 字体 NotoSansSC-VF.ttf 排在最前，能显示中文；内置点阵字体不行。"
+          }
+        ],
+        "font_size": [
+          "INT",
+          {
+            "default": 0,
+            "max": 200,
+            "min": 0,
+            "step": 1,
+            "tooltip": "文字大小（像素）。0 关闭文字。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {
+            "tooltip": "一张证件照。批量输入每帧各出一版，照片按每格的比例居中裁切。"
+          }
+        ],
+        "layout": [
+          [
+            "small1_14",
+            "standard1_12",
+            "large1_8",
+            "small2_8",
+            "standard2_8",
+            "large2_8",
+            "mix_small1_9_small2_4",
+            "mix_1_8_small2_4",
+            "mix_1_8_2_4",
+            "mix_22x32_8_31x46_4",
+            "mix_1_8_large1_4",
+            "mix_24x34_33x48_nogap",
+            "plain_34x49_nogap"
+          ],
+          {
+            "default": "mix_1_8_2_4",
+            "tooltip": "十三种 A5 版式之一。存的是固定的英文键，中文名只用来显示。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE",
+        "STRING",
+        "INT"
+      ],
+      "output_name": [
+        "sheet",
+        "layout_name",
+        "total"
+      ],
+      "output_tooltips": [
+        "每输入一帧出一张 A5 版，尺寸 = 纸型 × dpi。",
+        "所选版式的中文名（只用于显示）。",
+        "一版上的照片份数。"
+      ],
+      "schema": "v3"
+    },
+    "QG_PortraitMatte": {
+      "category": "QG 工具",
+      "description": "把人像从背景里抠出来，换纯色或渐变底，再按证件照的构图裁好。抠图模型从 models/background_removal 里找（找不到会退到 HivisionIDPhotos 插件自带的 weights）。裁剪口径按国标：head_height 是头部（头发顶到下巴）占画面高度的比例，top_distance 是头发顶到画面上沿占框高的比例。输出成品图、目标尺寸的蒙版，以及一张长边不小于 600 像素的高清版。",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "matting_model",
+        "face_alignment",
+        "change_bg_only",
+        "crop_only",
+        "head_height",
+        "top_distance",
+        "whitening_strength",
+        "brightness_strength",
+        "contrast_strength",
+        "saturation_strength",
+        "sharpen_strength",
+        "params"
+      ],
+      "inputs": {
+        "brightness_strength": [
+          "INT",
+          {
+            "default": 0,
+            "max": 50,
+            "min": -50,
+            "step": 1,
+            "tooltip": "亮度，直接加在像素值上。"
+          }
+        ],
+        "change_bg_only": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "只换背景，不裁剪不缩放。适合先看看抠图干不干净。"
+          }
+        ],
+        "contrast_strength": [
+          "INT",
+          {
+            "default": 0,
+            "max": 50,
+            "min": -50,
+            "step": 1,
+            "tooltip": "对比度，百分比增益。"
+          }
+        ],
+        "crop_only": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "tooltip": "只裁剪，不抠图。此时蒙版全 1，背景保持原样。"
+          }
+        ],
+        "face_alignment": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "tooltip": "把画面转到双眼水平，超过 2 度才动。关掉则保持原始倾斜。"
+          }
+        ],
+        "head_height": [
+          "FLOAT",
+          {
+            "default": 0.667,
+            "max": 0.95,
+            "min": 0.4,
+            "step": 0.005,
+            "tooltip": "头部（头发顶到下巴）占画面的高度比例。国标要求大约 2/3，护照是 58%~69%。这个口径与纸型无关 —— 方版和竖版算出来是同一个头高比；原来那个面积比会随宽高比漂。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {}
+        ],
+        "matting_model": [
+          [
+            "birefnet-v1-lite",
+            "hivision_modnet",
+            "modnet_photographic_portrait_matting",
+            "rmbg-1.4"
+          ],
+          {
+            "default": "modnet_photographic_portrait_matting",
+            "tooltip": "抠图模型。modnet 系快（512 输入），rmbg / birefnet 慢但边缘更准。把 .onnx 放进 ComfyUI/models/background_removal 就会出现在这个列表里。"
+          }
+        ],
+        "params": [
+          "QG_IDPHOTO_PARAMS",
+          {
+            "tooltip": "接「证件照参数」节点的输出 —— 尺寸、底色、渲染、dpi 都在那一头。不接就用一寸、蓝底、300 dpi。"
+          }
+        ],
+        "saturation_strength": [
+          "INT",
+          {
+            "default": 0,
+            "max": 50,
+            "min": -50,
+            "step": 1,
+            "tooltip": "饱和度，百分比。"
+          }
+        ],
+        "sharpen_strength": [
+          "INT",
+          {
+            "default": 0,
+            "max": 5,
+            "min": 0,
+            "step": 1,
+            "tooltip": "锐化强度。证件照建议 1~2，5 已经很硬。"
+          }
+        ],
+        "top_distance": [
+          "FLOAT",
+          {
+            "default": 0.06,
+            "max": 0.5,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "头顶（头发顶，不是人脸框顶）到画面上沿的距离，占裁剪框高度的比例。0.06 与参考实现的实测构图一致；想要更多留白就往大调，0.12 是国标上限那一档。"
+          }
+        ],
+        "whitening_strength": [
+          "INT",
+          {
+            "default": 2,
+            "max": 15,
+            "min": 0,
+            "step": 1,
+            "tooltip": "美白强度。0 关，10 是满强度，15 等于再叠一次。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE",
+        "MASK",
+        "IMAGE"
+      ],
+      "output_name": [
+        "image",
+        "mask",
+        "hd"
+      ],
+      "output_tooltips": [
+        "成品图：目标尺寸，背景已换。",
+        "成品尺寸的蒙版：1 是人像，0 是背景。",
+        "同样构图的高清版，长边不小于 600 像素 —— 拿去排版或再放大用这张。"
+      ],
+      "schema": "v3"
+    },
+    "QG_PromptOptimize": {
+      "category": "QG 工具",
+      "description": "",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "text",
+        "rule",
+        "custom_rule",
+        "custom_rule_content",
+        "llm_service",
+        "auto_unload",
+        "seed",
+        "extra_text"
+      ],
+      "inputs": {
+        "auto_unload": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "label_off": "Disable",
+            "label_on": "Enable",
+            "tooltip": "优化完立刻把本地 Ollama 的模型请出显存，给后面的采样器腾地方。云端服务忽略这个开关。"
+          }
+        ],
+        "custom_rule": [
+          "BOOLEAN",
+          {
+            "default": false,
+            "label_off": "Disable",
+            "label_on": "Enable",
+            "tooltip": "打开后用下面的「自定义规则」整段替换上面的规则（不是追加）。追加会让两套互相矛盾的格式要求打架。"
+          }
+        ],
+        "custom_rule_content": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": true,
+            "tooltip": "自定义规则正文，只在「自定义规则」打开时生效。写清任务、要补什么、禁止什么、输出形态——这四段缺一段，模型就容易自由发挥。"
+          }
+        ],
+        "extra_text": [
+          "STRING",
+          {
+            "default": "",
+            "forceInput": true,
+            "tooltip": "另一路文本，接上游节点用（比如反推出来的提示词）。连上就和上面的 text 合在一起优化；不接时忽略。"
+          }
+        ],
+        "llm_service": [
+          [
+            "DeepSeek",
+            "DeepSeek/deepseek-reasoner",
+            "Moonshot Kimi",
+            "Moonshot Kimi/kimi-k2-turbo-preview",
+            "Alibaba Qwen",
+            "Alibaba Qwen/qwen-max",
+            "Alibaba Qwen/qwen-turbo",
+            "Zhipu GLM",
+            "Zhipu GLM/glm-4.5",
+            "SiliconFlow",
+            "SiliconFlow/deepseek-ai/DeepSeek-V3",
+            "OpenRouter",
+            "OpenRouter/google/gemini-2.5-flash",
+            "Ollama (local)"
+          ],
+          {
+            "default": "Zhipu GLM",
+            "tooltip": "用哪家的哪个模型。列表是「服务商」或「服务商/模型」：地址与 Key 取自 设置 → QG 工具 → API 服务商，节点上只选名字，工作流里不落密钥。纯文本任务，任何对话模型都能干，不必挑视觉模型。"
+          }
+        ],
+        "rule": [
+          [
+            "扩写-通用",
+            "润色-精炼",
+            "扩写-细节质感",
+            "改写-英文"
+          ],
+          {
+            "default": "扩写-通用",
+            "tooltip": "优化规则，来自 设置 → QG 工具 → 提示词规则 的「提示词优化规则」页。扩写-通用补细节但保留原意；润色-精炼只去重调序、不加料；扩写-细节质感专攻材质与光影；改写-英文输出逗号短语，喂 SDXL / Flux。改措辞或加新规则去设置面板，这里会自动跟着变。"
+          }
+        ],
+        "seed": [
+          "INT",
+          {
+            "control_after_generate": true,
+            "default": 0,
+            "max": 18446744073709551615,
+            "min": 0,
+            "tooltip": "不参与推理，只控制节点要不要重跑。固定时同一段原文复用上次结果、不重复扣费；切成 randomize 就每跑一次换一种写法，用来挑一版最喜欢的。"
+          }
+        ],
+        "text": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": true,
+            "tooltip": "要优化的提示词，直接写在这里。也可以接上游的文本输出（右键这个输入框 → Convert to input），或者用下面的 extra_text 口——两路会合在一起处理。"
+          }
+        ]
+      },
+      "output": [
+        "STRING"
+      ],
+      "output_name": [
+        "提示词输出"
+      ],
+      "output_tooltips": [
+        "优化后的提示词，可直接接采样器的正向提示词。"
+      ],
+      "schema": "v3"
+    },
+    "QG_PromptTranslate": {
+      "category": "QG 工具",
+      "description": "",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "source_text",
+        "target_language",
+        "translate_service",
+        "auto_unload",
+        "seed"
+      ],
+      "inputs": {
+        "auto_unload": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "label_off": "Disable",
+            "label_on": "Enable",
+            "tooltip": "翻译完立刻把本地 Ollama 的模型请出显存，给后面的采样器腾地方。云端服务商忽略这个开关。"
+          }
+        ],
+        "seed": [
+          "INT",
+          {
+            "control_after_generate": true,
+            "default": 0,
+            "max": 18446744073709551615,
+            "min": 0,
+            "tooltip": "不影响翻译结果。作用只是让节点重新执行一次（对措辞不满意时换个种子重翻），已有缓存仍会复用，不会重复扣费。"
+          }
+        ],
+        "source_text": [
+          "STRING",
+          {
+            "forceInput": true,
+            "tooltip": "要翻译的原文，从左边接进来，节点上不显示输入框。内容为空时原样输出空串，不会发起请求。"
+          }
+        ],
+        "target_language": [
+          [
+            "English",
+            "Chinese",
+            "Japanese",
+            "Korean",
+            "French",
+            "German",
+            "Spanish",
+            "Russian"
+          ],
+          {
+            "default": "English",
+            "tooltip": "翻译成什么语言。默认 English——SAM 3、CLIP 这类检测与编码模型只认英文。原文已经是目标语言时直接跳过，不花一次请求。"
+          }
+        ],
+        "translate_service": [
+          [
+            "百度翻译",
+            "百度翻译（大模型）",
+            "DeepSeek",
+            "DeepSeek/deepseek-reasoner",
+            "Moonshot Kimi",
+            "Moonshot Kimi/kimi-k2-turbo-preview",
+            "Alibaba Qwen",
+            "Alibaba Qwen/qwen-max",
+            "Alibaba Qwen/qwen-turbo",
+            "Zhipu GLM",
+            "Zhipu GLM/glm-4.5",
+            "SiliconFlow",
+            "SiliconFlow/deepseek-ai/DeepSeek-V3",
+            "OpenRouter",
+            "OpenRouter/google/gemini-2.5-flash",
+            "Ollama (local)"
+          ],
+          {
+            "default": "百度翻译",
+            "tooltip": "用哪条通道翻译。「百度翻译」填一对 appid 与密钥就能用（未认证账号 5 万字符/月）；「百度翻译（大模型）」翻提示词更准，会按逗号短语结构输出、保留括号权重与 LoRA 标签，但要在控制台单独开通，没开通时自动回落到普通百度翻译。其余条目是设置面板里配好的 OpenAI 兼容服务商。"
+          }
+        ]
+      },
+      "output": [
+        "STRING"
+      ],
+      "output_name": [
+        "translated_text"
+      ],
+      "output_tooltips": [
+        "译好的提示词；失败时是原文。"
+      ],
+      "schema": "v3"
+    },
+    "QG_QwenPromptOptimizer": {
+      "category": "QG 工具",
+      "description": "",
+      "display_name": "",
+      "hidden": {
+        "unique_id": "UNIQUE_ID"
+      },
+      "input_order": [
+        "用户提示词",
+        "文生图模型",
+        "图生图模型",
+        "视觉模型",
+        "输出语言",
+        "透明背景",
+        "种子值",
+        "种子模式",
+        "卸载模型",
+        "图像_01",
+        "图像_02",
+        "图像_03",
+        "图像_04",
+        "图像_05",
+        "图像_06",
+        "图像_07",
+        "图像_08",
+        "图像_09",
+        "图像_10",
+        "自定义skill"
+      ],
+      "inputs": {
+        "卸载模型": [
+          [
+            "自动",
+            "保持加载",
+            "运行后自动卸载",
+            "运行前后自动卸载"
+          ],
+          {
+            "default": "自动"
+          }
+        ],
+        "图像_01": [
+          "IMAGE",
+          {}
+        ],
+        "图像_02": [
+          "IMAGE",
+          {}
+        ],
+        "图像_03": [
+          "IMAGE",
+          {}
+        ],
+        "图像_04": [
+          "IMAGE",
+          {}
+        ],
+        "图像_05": [
+          "IMAGE",
+          {}
+        ],
+        "图像_06": [
+          "IMAGE",
+          {}
+        ],
+        "图像_07": [
+          "IMAGE",
+          {}
+        ],
+        "图像_08": [
+          "IMAGE",
+          {}
+        ],
+        "图像_09": [
+          "IMAGE",
+          {}
+        ],
+        "图像_10": [
+          "IMAGE",
+          {}
+        ],
+        "图生图模型": [
+          [
+            "未找到 GGUF 模型"
+          ],
+          {
+            "default": "未找到 GGUF 模型"
+          }
+        ],
+        "文生图模型": [
+          [
+            "未找到 GGUF 模型"
+          ],
+          {
+            "default": "未找到 GGUF 模型"
+          }
+        ],
+        "用户提示词": [
+          "STRING",
+          {
+            "default": "",
+            "dynamicPrompts": false,
+            "multiline": true
+          }
+        ],
+        "种子值": [
+          "INT",
+          {
+            "default": 0,
+            "max": 4294967295,
+            "min": 0
+          }
+        ],
+        "种子模式": [
+          [
+            "固定",
+            "随机"
+          ],
+          {
+            "default": "固定"
+          }
+        ],
+        "自定义skill": [
+          "STRING",
+          {
+            "forceInput": true,
+            "tooltip": "接一段自定义要求作为系统提示词；不接或留空就用内置提示词。输出格式由节点自动处理，输出语言和透明背景仍由下面的控件决定。"
+          }
+        ],
+        "视觉模型": [
+          [
+            "未找到 mmproj GGUF 模型"
+          ],
+          {
+            "default": "未找到 mmproj GGUF 模型"
+          }
+        ],
+        "输出语言": [
+          [
+            "自动",
+            "中文",
+            "English"
+          ],
+          {
+            "default": "自动"
+          }
+        ],
+        "透明背景": [
+          "BOOLEAN",
+          {
+            "default": false
+          }
+        ]
+      },
+      "output": [
+        "STRING",
+        "STRING",
+        "BOOLEAN"
+      ],
+      "output_name": [
+        "prompt",
+        "json",
+        "是否反推"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_QwenRestore": {
+      "category": "QG 工具",
+      "description": "Removes the black canvas added by Text Encode Qwen Image 2.1 GH fill mode.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "info"
+      ],
+      "inputs": {
+        "image": [
+          "IMAGE",
+          {}
+        ],
+        "info": [
+          "QWEN_IMAGE_21_GH_RESTORE_INFO",
+          {}
+        ]
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "output_name": [
+        "image"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_QwenTextEncode": {
+      "category": "QG 工具",
+      "description": "Qwen Image 2.1 conditioning with stable reference slots and aspect-safe reference sizing.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "clip",
+        "prompt",
+        "negative_prompt",
+        "latent_width",
+        "latent_height",
+        "mode",
+        "ref_image_size",
+        "vae",
+        "mask",
+        "image_01",
+        "image_02",
+        "image_03",
+        "image_04",
+        "image_05",
+        "image_06",
+        "image_07",
+        "image_08",
+        "image_09",
+        "image_10"
+      ],
+      "inputs": {
+        "clip": [
+          "CLIP",
+          {}
+        ],
+        "image_01": [
+          "IMAGE",
+          {}
+        ],
+        "image_02": [
+          "IMAGE",
+          {}
+        ],
+        "image_03": [
+          "IMAGE",
+          {}
+        ],
+        "image_04": [
+          "IMAGE",
+          {}
+        ],
+        "image_05": [
+          "IMAGE",
+          {}
+        ],
+        "image_06": [
+          "IMAGE",
+          {}
+        ],
+        "image_07": [
+          "IMAGE",
+          {}
+        ],
+        "image_08": [
+          "IMAGE",
+          {}
+        ],
+        "image_09": [
+          "IMAGE",
+          {}
+        ],
+        "image_10": [
+          "IMAGE",
+          {}
+        ],
+        "latent_height": [
+          "INT",
+          {
+            "default": 1024,
+            "max": 4096,
+            "min": 32,
+            "step": 32
+          }
+        ],
+        "latent_width": [
+          "INT",
+          {
+            "default": 1024,
+            "max": 4096,
+            "min": 32,
+            "step": 32
+          }
+        ],
+        "mask": [
+          "MASK",
+          {
+            "tooltip": "图1的局部采样遮罩：白色区域修改，黑色区域保护。"
+          }
+        ],
+        "mode": [
+          [
+            "裁剪",
+            "填充"
+          ],
+          {
+            "default": "填充"
+          }
+        ],
+        "negative_prompt": [
+          "STRING",
+          {
+            "default": "",
+            "dynamicPrompts": true,
+            "multiline": true
+          }
+        ],
+        "prompt": [
+          "STRING",
+          {
+            "default": "",
+            "dynamicPrompts": true,
+            "multiline": true
+          }
+        ],
+        "ref_image_size": [
+          [
+            "自动",
+            "768",
+            "1024",
+            "1344",
+            "1536",
+            "2048"
+          ],
+          {
+            "default": "自动"
+          }
+        ],
+        "vae": [
+          "VAE",
+          {}
+        ]
+      },
+      "output": [
+        "CONDITIONING",
+        "CONDITIONING",
+        "LATENT",
+        "QWEN_IMAGE_21_GH_RESTORE_INFO"
+      ],
+      "output_name": [
+        "positive",
+        "negative",
+        "latent",
+        "info"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_RemoveBackgroundV2": {
+      "category": "QG 工具",
+      "description": "Remove background with BiRefNet coarse segmentation and five optional detail matting methods, output RGBA premultiplied image and mask.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "detail_method",
+        "detail_erode",
+        "detail_dilate",
+        "black_point",
+        "white_point",
+        "process_detail",
+        "device",
+        "max_megapixels",
+        "model"
+      ],
+      "inputs": {
+        "black_point": [
+          "FLOAT",
+          {
+            "default": 0.01,
+            "max": 0.98,
+            "min": 0.01,
+            "step": 0.01,
+            "tooltip": "黑点。低于该透明度判为全透明，可信度过滤用。"
+          }
+        ],
+        "detail_dilate": [
+          "INT",
+          {
+            "default": 6,
+            "max": 255,
+            "min": 1,
+            "step": 1,
+            "tooltip": "trimap 膨胀核尺寸。值越大，待处理边缘越宽，细节保留越多。"
+          }
+        ],
+        "detail_erode": [
+          "INT",
+          {
+            "default": 6,
+            "max": 255,
+            "min": 1,
+            "step": 1,
+            "tooltip": "trimap 腐蚀核尺寸。值越大，确定前景区越收缩、待处理边缘越宽。"
+          }
+        ],
+        "detail_method": [
+          [
+            "VITMatte",
+            "VITMatte(local)",
+            "vitmatte-base-composition-1k",
+            "PyMatting",
+            "GuidedFilter"
+          ],
+          {
+            "tooltip": "边缘细节精修方法。VITMatte 系列最细，需首次下载模型；PyMatting 需 pymatting+pyamg；GuidedFilter 最快、靠 opencv 保持边缘。"
+          }
+        ],
+        "device": [
+          [
+            "auto",
+            "cuda",
+            "cpu"
+          ],
+          {
+            "tooltip": "ViTMatte 推理设备。auto 跟随 ComfyUI 当前设备；选 cuda 但不可用时自动回退 CPU。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {
+            "tooltip": "要移除背景的图像。批次逐帧处理，输出与输入同尺寸。"
+          }
+        ],
+        "max_megapixels": [
+          "FLOAT",
+          {
+            "default": 2.0,
+            "max": 999.0,
+            "min": 1.0,
+            "step": 0.1,
+            "tooltip": "ViTMatte 推理时的最大像素数（百万像素）。超出会按比例缩小再处理，完成后放大回原尺寸。"
+          }
+        ],
+        "model": [
+          [
+            "RMBG-2.0",
+            "BiRefNet-general",
+            "BiRefNet-HR",
+            "BiRefNet-portrait",
+            "BiRefNet-matting",
+            "BiRefNet-HR-matting",
+            "BiRefNet_dynamic",
+            "BiRefNet_toonout",
+            "Lucida",
+            "BiRefNet_512x512",
+            "BiRefNet_lite",
+            "BiRefNet_lite-2K",
+            "BiRefNet_lite-matting",
+            "BiRefNet-dis",
+            "BiRefNet-dis-tr",
+            "BiRefNet-cod",
+            "BiRefNet-hrsod",
+            "BiRefNet-legacy"
+          ],
+          {
+            "tooltip": "粗分割的 BiRefNet 变体。默认 general；portrait 是人像专用。也可用环境变量 QG_REMOVEBG_MODEL 覆盖。"
+          }
+        ],
+        "process_detail": [
+          "BOOLEAN",
+          {
+            "default": true,
+            "label_off": "关闭",
+            "label_on": "开启",
+            "tooltip": "关闭时直接输出粗分割遮罩，不做任何细节精修，也不需要额外依赖。"
+          }
+        ],
+        "white_point": [
+          "FLOAT",
+          {
+            "default": 0.99,
+            "max": 0.99,
+            "min": 0.02,
+            "step": 0.01,
+            "tooltip": "白点。高于该透明度判为不透明，与黑点一起拉伸 alpha 范围。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE",
+        "MASK"
+      ],
+      "output_name": [
+        "IMAGE",
+        "MASK"
+      ],
+      "output_tooltips": [
+        "去掉背景后的 RGBA 图像；alpha 来自精修后的遮罩，原图颜色保持不变。",
+        "单通道遮罩，白色为前景、黑色为背景，灰色是半透明边缘。"
+      ],
+      "schema": "v3"
+    },
+    "QG_SamModelLoader": {
+      "category": "QG 工具",
+      "description": "Load a local SAM weight and return a self-contained QG_SAM_MODEL object. Independent of Impact-Pack. Uses segment_anything for Meta SAM weights and segment_anything_hq for HQ-SAM weights (sam_hq in the file name).",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "model_name",
+        "device"
+      ],
+      "inputs": {
+        "device": [
+          [
+            "auto",
+            "cpu",
+            "cuda"
+          ],
+          {
+            "default": "auto",
+            "tooltip": "推理设备。auto 自动选 CUDA（可用时），cpu 强制 CPU，cuda 不可用时自动回退 CPU。"
+          }
+        ],
+        "model_name": [
+          [
+            "（未找到 SAM 模型，请检查 models/sams 或设置 QG_SAMS_DIR）"
+          ],
+          {
+            "tooltip": "本机 SAM 权重（models/sams，含子目录，最多 3 层）。按文件名自动识别 vit_b/vit_l/vit_h；文件名含 sam_hq 的按 HQ-SAM 后端加载（需另装 segment-anything-hq）。"
+          }
+        ]
+      },
+      "output": [
+        "QG_SAM_MODEL"
+      ],
+      "output_name": [
+        "sam_model"
+      ],
+      "output_tooltips": [
+        "自造 SAM 对象 QG_SAM_MODEL，只能接本包的 QG 简易 Seg 检测节点。"
+      ],
+      "schema": "v3"
+    },
+    "QG_SimpleSegDetector": {
+      "category": "QG 工具",
+      "description": "Runs a self-contained QG detector on a single image, optionally refines each box into a silhouette with a self-contained SAM model, and returns native QG_SEGS plus a MASK batch. Independent of Impact-Pack.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "detector",
+        "image",
+        "bbox_threshold",
+        "bbox_dilation",
+        "crop_factor",
+        "drop_size",
+        "sub_threshold",
+        "sub_dilation",
+        "sub_bbox_expansion",
+        "sam_mask_hint_threshold",
+        "post_dilation",
+        "sam_model"
+      ],
+      "inputs": {
+        "bbox_dilation": [
+          "INT",
+          {
+            "default": 0,
+            "max": 512,
+            "min": -512,
+            "step": 1,
+            "tooltip": "框四边膨胀像素：正值外扩、负值收缩，影响裁剪与 SAM 提示框。"
+          }
+        ],
+        "bbox_threshold": [
+          "FLOAT",
+          {
+            "default": 0.6,
+            "max": 1.0,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "检测置信度阈值：低于此分数的框丢弃。"
+          }
+        ],
+        "crop_factor": [
+          "FLOAT",
+          {
+            "default": 3.0,
+            "max": 100.0,
+            "min": 1.0,
+            "step": 0.1,
+            "tooltip": "裁剪系数：每段裁剪区域相对检测框放大的倍数，记入 SEG 元数据。"
+          }
+        ],
+        "detector": [
+          "QG_YOLO_DETECTOR",
+          {
+            "tooltip": "自造检测器对象，由 QG 检测模型加载器输出。"
+          }
+        ],
+        "drop_size": [
+          "INT",
+          {
+            "default": 10,
+            "max": 16384,
+            "min": 1,
+            "step": 1,
+            "tooltip": "最小尺寸：宽或高小于该像素数的段丢弃。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {
+            "tooltip": "单张图片。批次大于 1 会直接报错，请先用批次拆分节点逐帧处理。"
+          }
+        ],
+        "post_dilation": [
+          "INT",
+          {
+            "default": 0,
+            "max": 512,
+            "min": -512,
+            "step": 1,
+            "tooltip": "对最终每段遮罩做膨胀（负值收缩）的像素数，0 不处理。"
+          }
+        ],
+        "sam_mask_hint_threshold": [
+          "FLOAT",
+          {
+            "default": 0.7,
+            "max": 1.0,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "SAM 打分低于该值的段直接丢弃（质量过滤），0 表示不过滤。"
+          }
+        ],
+        "sam_model": [
+          "QG_SAM_MODEL",
+          {
+            "tooltip": "可选 SAM 模型（QG SAM 模型加载器输出）。给了就把检测框细化成轮廓；不给则直接用矩形框作遮罩。"
+          }
+        ],
+        "sub_bbox_expansion": [
+          "INT",
+          {
+            "default": 0,
+            "max": 1000,
+            "min": 0,
+            "step": 1,
+            "tooltip": "SAM 提示框四边额外扩展的像素，给 SAM 更多上下文。"
+          }
+        ],
+        "sub_dilation": [
+          "INT",
+          {
+            "default": 0,
+            "max": 512,
+            "min": -512,
+            "step": 1,
+            "tooltip": "SAM 提示框在框膨胀之上再膨胀的像素，正值外扩。"
+          }
+        ],
+        "sub_threshold": [
+          "FLOAT",
+          {
+            "default": 0.7,
+            "max": 1.0,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "SAM 二值化阈值：越高遮罩越保守，只保留 SAM 更有把握的核心区域。"
+          }
+        ]
+      },
+      "output": [
+        "QG_SEGS",
+        "MASK"
+      ],
+      "output_name": [
+        "segs",
+        "MASK"
+      ],
+      "output_tooltips": [
+        "自造 QG_SEGS 容器：每段的框、标签、打分与遮罩；只能接本包下游。",
+        "遮罩批次 [N,H,W]，每段一帧，可直接接本包的遮罩类节点。"
+      ],
+      "schema": "v3"
+    },
+    "QG_Translate": {
+      "category": "QG 工具",
+      "description": "",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "text",
+        "provider",
+        "to_lang",
+        "from_lang",
+        "legacy_addr",
+        "legacy_model",
+        "legacy_value",
+        "if_fail"
+      ],
+      "inputs": {
+        "from_lang": [
+          [
+            "auto",
+            "chinese",
+            "english",
+            "japanese",
+            "korean",
+            "french",
+            "german",
+            "spanish",
+            "russian"
+          ],
+          {
+            "default": "auto",
+            "tooltip": "原文是什么语言。auto 让模型自己判断；原文很短且有歧义时建议指定。"
+          }
+        ],
+        "if_fail": [
+          [
+            "output original",
+            "stop the run"
+          ],
+          {
+            "default": "output original",
+            "tooltip": "API 连不上或拒绝时怎么办。输出原文：继续运行，文字原样传下去。终止运行：工作流在此停止并给出服务商的报错信息。"
+          }
+        ],
+        "legacy_addr": [
+          "STRING",
+          {
+            "default": "",
+            "tooltip": "兼容旧工作流的占位字段，现已废弃，请勿填写。配置在 设置 → QG 工具 → API 服务商。"
+          }
+        ],
+        "legacy_model": [
+          "STRING",
+          {
+            "default": "",
+            "tooltip": "兼容旧工作流的占位字段，现已废弃，请勿填写。配置在 设置 → QG 工具 → API 服务商。"
+          }
+        ],
+        "legacy_value": [
+          "STRING",
+          {
+            "default": "",
+            "tooltip": "兼容旧工作流的占位字段，现已废弃，请勿填写。写入的内容会被忽略，不会进工作流。"
+          }
+        ],
+        "provider": [
+          [
+            "DeepSeek",
+            "DeepSeek/deepseek-reasoner",
+            "Moonshot Kimi",
+            "Moonshot Kimi/kimi-k2-turbo-preview",
+            "Alibaba Qwen",
+            "Alibaba Qwen/qwen-max",
+            "Alibaba Qwen/qwen-turbo",
+            "Zhipu GLM",
+            "Zhipu GLM/glm-4.5",
+            "SiliconFlow",
+            "SiliconFlow/deepseek-ai/DeepSeek-V3",
+            "OpenRouter",
+            "OpenRouter/google/gemini-2.5-flash",
+            "Ollama (local)"
+          ],
+          {
+            "default": "Zhipu GLM",
+            "tooltip": "调用哪一条服务商。列表 = 内置厂商 + 你在 设置 → QG 工具 里添加的条目；只写服务商名就用它的默认模型，写成「服务商/模型」可以指名某个模型。地址、模型、Key 都跟着设置面板那条配置走。"
+          }
+        ],
+        "text": [
+          "STRING",
+          {
+            "default": "",
+            "multiline": true,
+            "tooltip": "要翻译的文字。直接在这里输入，或把上游文本接到这个口上（右键字段可转换为输入口）。"
+          }
+        ],
+        "to_lang": [
+          [
+            "auto",
+            "chinese",
+            "english",
+            "japanese",
+            "korean",
+            "french",
+            "german",
+            "spanish",
+            "russian"
+          ],
+          {
+            "default": "english",
+            "tooltip": "翻译成什么语言。默认英文——SAM 3 这类检测模型只认英文。"
+          }
+        ]
+      },
+      "output": [
+        "STRING"
+      ],
+      "output_name": [
+        "text"
+      ],
+      "output_tooltips": [
+        "译好的文本。"
+      ],
+      "schema": "v3"
+    },
+    "QG_Watermark": {
+      "category": "QG 工具",
+      "description": "",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "text",
+        "font",
+        "size",
+        "color",
+        "opacity",
+        "spacing",
+        "angle"
+      ],
+      "inputs": {
+        "angle": [
+          "INT",
+          {
+            "default": 45,
+            "max": 90,
+            "min": -90,
+            "step": 1,
+            "tooltip": "旋转角度。45 是斜向铺开，0 是横平竖直。"
+          }
+        ],
+        "color": [
+          "STRING",
+          {
+            "default": "#808080",
+            "tooltip": "水印颜色。支持 #RRGGBB、gray、128,128,128。"
+          }
+        ],
+        "font": [
+          [
+            "<default>",
+            "NotoSansSC-VF.ttf",
+            "msyh.ttc",
+            "msyhbd.ttc",
+            "simhei.ttf",
+            "simsun.ttc",
+            "simkai.ttf",
+            "simfang.ttf",
+            "Deng.ttf",
+            "AIGDT___.TTF",
+            "AMDT_Symbols.ttf",
+            "AMGDT___.ttf",
+            "ANTQUAB.TTF",
+            "ANTQUABI.TTF",
+            "ANTQUAI.TTF",
+            "ARIALN.TTF",
+            "ARIALNB.TTF",
+            "ARIALNBI.TTF",
+            "ARIALNI.TTF",
+            "ARIALUNI.ttf",
+            "AcadEref.ttf",
+            "Artifakt Element Black Italic.ttf",
+            "Artifakt Element Black.ttf",
+            "Artifakt Element Bold Italic.ttf",
+            "Artifakt Element Bold.ttf",
+            "Artifakt Element Book Italic.ttf",
+            "Artifakt Element Book.ttf",
+            "Artifakt Element Hair Italic.ttf",
+            "Artifakt Element Hair.ttf",
+            "Artifakt Element Heavy Italic.ttf",
+            "Artifakt Element Heavy.ttf",
+            "Artifakt Element Italic.ttf",
+            "Artifakt Element LIght.ttf",
+            "Artifakt Element Light Italic.ttf",
+            "Artifakt Element Medium Italic.ttf",
+            "Artifakt Element Medium.ttf",
+            "Artifakt Element Regular.ttf",
+            "Artifakt Element Thin Italic.ttf",
+            "Artifakt Element Thin.ttf",
+            "BKANT.TTF",
+            "BOOKOS.TTF",
+            "BOOKOSB.TTF",
+            "BOOKOSBI.TTF",
+            "BOOKOSI.TTF",
+            "BSSYM7.TTF",
+            "Bodoni Bd BT Bold Italic.ttf",
+            "Bodoni Bd BT Bold.ttf",
+            "Bodoni Bk BT Book Italic.ttf",
+            "Bodoni Bk BT Book.ttf",
+            "CENTURY.TTF",
+            "Candara.ttf",
+            "Candarab.ttf",
+            "Candarai.ttf",
+            "Candaral.ttf",
+            "Candarali.ttf",
+            "Candaraz.ttf",
+            "Century725 Cn BT.ttf",
+            "Century751 BT Italic.ttf",
+            "Century751 BT Roman.ttf",
+            "Century751 No2 BT Bold Italic.ttf",
+            "Century751 No2 BT Bold.ttf",
+            "Century751 No2 BT Italic.ttf",
+            "Century751 No2 BT Roman.ttf",
+            "Century751 SeBd BT Semi Bold Italic.ttf",
+            "Century751 SeBd BT Semi Bold.ttf",
+            "Clarendon BT Bold.ttf",
+            "Clarendon BT Roman.ttf",
+            "Clarendon Blk BT Black.ttf",
+            "Clarendon Lt BT Light.ttf",
+            "DUBAI-BOLD.TTF",
+            "DUBAI-LIGHT.TTF",
+            "DUBAI-MEDIUM.TTF",
+            "DUBAI-REGULAR.TTF",
+            "DeVinne Txt BT.ttf",
+            "Dengb.ttf",
+            "Dengl.ttf",
+            "Embassy BT.ttf",
+            "EngraversGothic BT.ttf",
+            "Exotc350 Bd BT Bold.ttf",
+            "Exotc350 DmBd BT Demi-Bold.ttf",
+            "FSGB2312.ttf",
+            "FZSTK.TTF",
+            "FZYTK.TTF",
+            "Freehand521 BT.ttf",
+            "Futura Bk BT Book Italic.ttf",
+            "Futura Bk BT Book.ttf",
+            "Futura Md BT Bold Italic.ttf",
+            "Futura Md BT Bold.ttf",
+            "Futura Md BT Medium Italic.ttf",
+            "Futura Md BT Medium.ttf",
+            "GARA.TTF",
+            "GARABD.TTF",
+            "GARAIT.TTF",
+            "GENISO.ttf",
+            "GOTHIC.TTF",
+            "GOTHICB.TTF",
+            "GOTHICBI.TTF",
+            "GOTHICI.TTF",
+            "Gabriola.ttf",
+            "GeoSlab703 Md BT Bold Italic.ttf",
+            "GeoSlab703 Md BT Bold.ttf",
+            "GeoSlab703 Md BT Medium Italic.ttf",
+            "GeoSlab703 Md BT Medium.ttf",
+            "GeoSlab703 MdCn BT Bold.ttf",
+            "GeoSlab703 MdCn BT Medium.ttf",
+            "Geometr212 BkCn BT Book.ttf",
+            "Geometr212 BkCn BT Heavy.ttf",
+            "Geometr415 Blk BT Black.ttf",
+            "Geometr706 BlkCn BT Black.ttf",
+            "HYZYTJ.ttf",
+            "Humanst521 BT Bold Italic.ttf",
+            "Humanst521 BT Bold.ttf",
+            "Humanst521 BT Italic.ttf",
+            "Humanst521 BT Roman.ttf",
+            "Humanst521 Lt BT Light Italic.ttf",
+            "Humanst521 Lt BT Light.ttf",
+            "Humnst777 BT Roman.ttf",
+            "Humnst777 Blk BT Black Italic.ttf",
+            "Humnst777 BlkCn BT Black.ttf",
+            "Humnst777 Cn BT Bold.ttf",
+            "Humnst777 Cn BT.ttf",
+            "Humnst777 Lt BT Light.ttf",
+            "Inkfree.ttf",
+            "KTGB2312.ttf",
+            "Kaufmann BT.ttf",
+            "LEELAWAD.TTF",
+            "LEELAWDB.TTF",
+            "LeelUIsl.ttf",
+            "LeelaUIb.ttf",
+            "LeelawUI.ttf",
+            "LiberationSans-Bold.ttf",
+            "LiberationSans-BoldItalic.ttf",
+            "LiberationSans-Italic.ttf",
+            "LiberationSans-Regular.ttf",
+            "MSUIGHUB.TTF",
+            "MSUIGHUR.TTF",
+            "MTCORSVA.TTF",
+            "MTEXTRA.TTF",
+            "Mingliu.ttf",
+            "News701 BT Bold.ttf",
+            "News701 BT Italic.ttf",
+            "News706 BT Bold.ttf",
+            "NewsGoth BT Bold Italic.ttf",
+            "NewsGoth BT Bold.ttf",
+            "NewsGoth BT Italic.ttf",
+            "NewsGoth BT Roman.ttf",
+            "NewsGoth Lt BT Light.ttf",
+            "Nirmala.ttc",
+            "NotoSerifSC-VF.ttf",
+            "OCR-A BT.ttf",
+            "OCR-B 10 BT.ttf",
+            "REFSAN.TTF",
+            "REFSPCL.TTF",
+            "SIMLI.TTF",
+            "SIMYOU.ttf",
+            "STCAIYUN.TTF",
+            "STFANGSO.TTF",
+            "STHUPO.TTF",
+            "STKAITI.TTF",
+            "STLITI.TTF",
+            "STSONG.TTF",
+            "STXIHEI.ttf",
+            "STXINGKA.TTF",
+            "STXINWEI.TTF",
+            "STZHONGS.TTF",
+            "SansSerifCollection.ttf",
+            "Schadow BT Bold.ttf",
+            "Schadow BT Roman.ttf",
+            "SegUIVar.ttf",
+            "SegoeIcons.ttf",
+            "SimsunExtG.ttf",
+            "SitkaVF-Italic.ttf",
+            "SitkaVF.ttf",
+            "Square721 BT Bold.ttf",
+            "Square721 BT Roman.ttf",
+            "Square721 Cn BT Bold.ttf",
+            "Square721 Cn BT Roman.ttf",
+            "Swis721 BT Bold Italic.ttf",
+            "Swis721 BT Bold.ttf",
+            "Swis721 BT Italic.ttf",
+            "Swis721 BT Roman.ttf",
+            "Swis721 Blk BT Black.ttf",
+            "Swis721 BlkCn BT Black.ttf",
+            "Swis721 Cn BT Bold Italic.ttf",
+            "Swis721 Cn BT Bold.ttf",
+            "Swis721 Cn BT Italic.ttf",
+            "Swis721 Cn BT Roman.ttf",
+            "Swis721 Hv BT Heavy.ttf",
+            "Swis721 Lt BT Light Italic.ttf",
+            "Swis721 Lt BT Light.ttf",
+            "Swis721 LtEx BT Light.ttf",
+            "Swis721 WGL4 BT Bold Italic.ttf",
+            "Swis721 WGL4 BT Bold.ttf",
+            "Swis721 WGL4 BT Italic.ttf",
+            "Swis721 WGL4 BT Roman.ttf",
+            "TypoUpright BT.ttf",
+            "WINGDNG2.TTF",
+            "WINGDNG3.TTF",
+            "YuGothB.ttc",
+            "YuGothL.ttc",
+            "YuGothM.ttc",
+            "YuGothR.ttc",
+            "ZWSimpleStroke.ttf",
+            "ZWSpecialSymbols.ttf",
+            "ZWSymbols.ttf",
+            "arial.ttf",
+            "arialbd.ttf",
+            "arialbi.ttf",
+            "ariali.ttf",
+            "ariblk.ttf",
+            "bahnschrift.ttf",
+            "bgothl.ttf",
+            "bgothm.ttf",
+            "calibri.ttf",
+            "calibrib.ttf",
+            "calibrii.ttf",
+            "calibril.ttf",
+            "calibrili.ttf",
+            "calibriz.ttf",
+            "cambria.ttc",
+            "cambriab.ttf",
+            "cambriai.ttf",
+            "cambriaz.ttf",
+            "cityb___.ttf",
+            "comic.ttf",
+            "comicbd.ttf",
+            "comici.ttf",
+            "comicz.ttf",
+            "compi.ttf",
+            "complex_.ttf",
+            "comsc.ttf",
+            "consola.ttf",
+            "consolab.ttf",
+            "consolai.ttf",
+            "consolaz.ttf",
+            "constan.ttf",
+            "constanb.ttf",
+            "constani.ttf",
+            "constanz.ttf",
+            "corbel.ttf",
+            "corbelb.ttf",
+            "corbeli.ttf",
+            "corbell.ttf",
+            "corbelli.ttf",
+            "corbelz.ttf",
+            "counb___.ttf",
+            "cour.ttf",
+            "courbd.ttf",
+            "courbi.ttf",
+            "couri.ttf",
+            "dutch.ttf",
+            "dutchb.ttf",
+            "dutchbi.ttf",
+            "dutcheb.ttf",
+            "dutchi.ttf",
+            "ebrima.ttf",
+            "ebrimabd.ttf",
+            "eurr____.ttf",
+            "eurro___.ttf",
+            "framd.ttf",
+            "framdit.ttf",
+            "gadugi.ttf",
+            "gadugib.ttf",
+            "gdt_____.ttf",
+            "georgia.ttf",
+            "georgiab.ttf",
+            "georgiai.ttf",
+            "georgiaz.ttf",
+            "gothice_.ttf",
+            "gothicg_.ttf",
+            "gothici_.ttf",
+            "greekc__.ttf",
+            "greeks__.ttf",
+            "himalaya.ttf",
+            "impact.ttf",
+            "isocp2__.ttf",
+            "isocp3__.ttf",
+            "isocp___.ttf",
+            "isocpeui.ttf",
+            "isocpeur.ttf",
+            "isoct2__.ttf",
+            "isoct3__.ttf",
+            "isoct___.ttf",
+            "isocteui.ttf",
+            "isocteur.ttf",
+            "italic__.ttf",
+            "italicc_.ttf",
+            "italict_.ttf",
+            "javatext.ttf",
+            "l_10646.ttf",
+            "lucon.ttf",
+            "malgun.ttf",
+            "malgunbd.ttf",
+            "malgunsl.ttf",
+            "marlett.ttf",
+            "micross.ttf",
+            "mingliub.ttc",
+            "mmrtext.ttf",
+            "mmrtextb.ttf",
+            "monbaiti.ttf",
+            "monos.ttf",
+            "monosb.ttf",
+            "monosbi.ttf",
+            "monosi.ttf",
+            "monotxt_.ttf",
+            "msgothic.ttc",
+            "msjh.ttc",
+            "msjhbd.ttc",
+            "msjhl.ttc",
+            "msyhl.ttc",
+            "msyi.ttf",
+            "mtproxy1.ttf",
+            "mtproxy2.ttf",
+            "mtproxy3.ttf",
+            "mtproxy4.ttf",
+            "mtproxy5.ttf",
+            "mtproxy6.ttf",
+            "mtproxy7.ttf",
+            "mtproxy8.ttf",
+            "mtproxy9.ttf",
+            "mvboli.ttf",
+            "ntailu.ttf",
+            "ntailub.ttf",
+            "pala.ttf",
+            "palab.ttf",
+            "palabi.ttf",
+            "palai.ttf",
+            "panroman.ttf",
+            "phagspa.ttf",
+            "phagspab.ttf",
+            "romab___.ttf",
+            "romai___.ttf",
+            "romanc__.ttf",
+            "romand__.ttf",
+            "romans__.ttf",
+            "romant__.ttf",
+            "romantic.ttf",
+            "sanss___.ttf",
+            "sanssb__.ttf",
+            "sanssbo_.ttf",
+            "sansso__.ttf",
+            "scriptc_.ttf",
+            "scripts_.ttf",
+            "segmdl2.ttf",
+            "segoepr.ttf",
+            "segoeprb.ttf",
+            "segoesc.ttf",
+            "segoescb.ttf",
+            "segoeui.ttf",
+            "segoeuib.ttf",
+            "segoeuii.ttf",
+            "segoeuil.ttf",
+            "segoeuisl.ttf",
+            "segoeuiz.ttf",
+            "seguibl.ttf",
+            "seguibli.ttf",
+            "seguiemj.ttf",
+            "seguihis.ttf",
+            "seguili.ttf",
+            "seguisb.ttf",
+            "seguisbi.ttf",
+            "seguisli.ttf",
+            "seguisym.ttf",
+            "simplex_.ttf",
+            "simsunb.ttf",
+            "stylu.ttf",
+            "supef___.ttf",
+            "swiss.ttf",
+            "swissb.ttf",
+            "swissbi.ttf",
+            "swissbo.ttf",
+            "swissc.ttf",
+            "swisscb.ttf",
+            "swisscbi.ttf",
+            "swisscbo.ttf",
+            "swissci.ttf",
+            "swissck.ttf",
+            "swisscki.ttf",
+            "swisscl.ttf",
+            "swisscli.ttf",
+            "swisse.ttf",
+            "swisseb.ttf",
+            "swissek.ttf",
+            "swissel.ttf",
+            "swissi.ttf",
+            "swissk.ttf",
+            "swisski.ttf",
+            "swissko.ttf",
+            "swissl.ttf",
+            "swissli.ttf",
+            "syastro_.ttf",
+            "sylfaen.ttf",
+            "symap___.ttf",
+            "symath__.ttf",
+            "symbol.ttf",
+            "symeteo_.ttf",
+            "symusic_.ttf",
+            "tahoma.ttf",
+            "tahomabd.ttf",
+            "taile.ttf",
+            "taileb.ttf",
+            "techb___.ttf",
+            "techl___.ttf",
+            "technic_.ttf",
+            "times.ttf",
+            "timesbd.ttf",
+            "timesbi.ttf",
+            "timesi.ttf",
+            "trebuc.ttf",
+            "trebucbd.ttf",
+            "trebucbi.ttf",
+            "trebucit.ttf",
+            "txt_____.ttf",
+            "umath.ttf",
+            "verdana.ttf",
+            "verdanab.ttf",
+            "verdanai.ttf",
+            "verdanaz.ttf",
+            "vinet.ttf",
+            "webdings.ttf",
+            "wingding.ttf"
+          ],
+          {
+            "default": "NotoSansSC-VF.ttf",
+            "tooltip": "默认已指向随包的 Noto Sans SC（SIL OFL 1.1，含中文字形）；内置位图字体只有英文字形。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {}
+        ],
+        "opacity": [
+          "INT",
+          {
+            "default": 50,
+            "max": 100,
+            "min": 1,
+            "step": 1,
+            "tooltip": "不透明度，百分比。50 是常见的浅灰效果。"
+          }
+        ],
+        "size": [
+          "INT",
+          {
+            "default": 48,
+            "max": 600,
+            "min": 6,
+            "step": 1,
+            "tooltip": "字号，像素。450 dpi 的 A4 上 48 大约 2.7 mm 高。"
+          }
+        ],
+        "spacing": [
+          "INT",
+          {
+            "default": 150,
+            "max": 2000,
+            "min": 0,
+            "step": 10,
+            "tooltip": "水印单元之间的空白，像素。调小会更密。"
+          }
+        ],
+        "text": [
+          "STRING",
+          {
+            "default": "仅供办理业务使用",
+            "multiline": true,
+            "tooltip": "水印文字。多行也行，会当成一段文本整体旋转。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "output_name": [
+        "IMAGE"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_YoloDetectorLoader": {
+      "category": "QG 工具",
+      "description": "Load a local Ultralytics YOLO weight and return a self-contained QG_YOLO_DETECTOR object. Independent of Impact-Pack; requires the ultralytics package at runtime.",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "model_name",
+        "device"
+      ],
+      "inputs": {
+        "device": [
+          [
+            "auto",
+            "cpu",
+            "cuda"
+          ],
+          {
+            "default": "auto",
+            "tooltip": "推理设备。auto 自动选 CUDA（可用时），cpu 强制 CPU，cuda 不可用时自动回退 CPU。"
+          }
+        ],
+        "model_name": [
+          [
+            "bbox/Eyeful_v1.pt",
+            "bbox/Eyeful_v2-Individual.pt",
+            "bbox/Eyeful_v2-Paired.pt",
+            "bbox/face_yolov8m.pt",
+            "bbox/face_yolov8n.pt",
+            "bbox/hand_yolov8s.pt",
+            "segm/deepfashion2_yolov8s-seg.pt",
+            "segm/person_yolov8m-seg.pt"
+          ],
+          {
+            "tooltip": "本机 ultralytics 权重。bbox/ 只出矩形框，segm/ 为实例分割权重；放在 models/ultralytics/bbox 或 segm 下（支持子目录，最多 3 层），或用 QG_ULTRALYTICS_DIR 指定目录。"
+          }
+        ]
+      },
+      "output": [
+        "QG_YOLO_DETECTOR"
+      ],
+      "output_name": [
+        "detector"
+      ],
+      "output_tooltips": [
+        "自造检测对象 QG_YOLO_DETECTOR，只能接本包的 QG 简易 Seg 检测节点。"
+      ],
+      "schema": "v3"
+    }
+  },
+  "note": "迁移前黄金基准；迁移期不得手改。换机/换环境需重新生成。"
+}
