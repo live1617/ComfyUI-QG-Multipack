@@ -280,7 +280,10 @@ def _chat_completion_with_interrupt(llm, completion_kwargs: dict[str, object]):
             _raise_if_interrupted()
             if not isinstance(chunk, dict) and hasattr(chunk, "model_dump"):
                 chunk = chunk.model_dump()
-            choice = chunk.get("choices", [{}])[0] if isinstance(chunk, dict) else {}
+            # get 的默认值只在键「不存在」时生效；服务端给了 "choices": []
+            # 时 [0] 会 IndexError，把整条流式响应打断。
+            choices = chunk.get("choices") if isinstance(chunk, dict) else None
+            choice = choices[0] if isinstance(choices, (list, tuple)) and choices else {}
             delta = choice.get("delta", {}) if isinstance(choice, dict) else {}
             if isinstance(delta, dict):
                 content = delta.get("content")
@@ -575,7 +578,9 @@ def _parse_json(text: str) -> dict[str, object]:
 
 def _normalize_result(result: dict[str, object], editing_mode: bool) -> dict[str, object]:
     normalized: dict[str, object] = {
-        "rewritten_prompt": str(result.get("rewritten_prompt", "")).strip(),
+        # JSON 里显式的 null 会让 get() 返回 None，str(None) 变成 "None"
+        # 这个非空字符串，直接绕过下面的空值校验，把假提示词送进生成器。
+        "rewritten_prompt": str(result.get("rewritten_prompt", "") or "").strip(),
         "wh_ratio": str(result.get("wh_ratio", "") or "").strip(),
     }
     if editing_mode:

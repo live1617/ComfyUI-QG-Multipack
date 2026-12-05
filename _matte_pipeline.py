@@ -42,7 +42,7 @@ def resolve_color(text):
     key = str("" if text is None else text).strip().lower()
     return BG_NAMED.get(key, text)
 
-_LUT = {"tried": False, "table": None}
+_LUT = {"key": None, "table": None}
 
 
 # ---------------------------------------------------------------- 背景
@@ -184,11 +184,22 @@ def render_crop(img, plan, fill_rgb=(255, 255, 255)):
 
 # ---------------------------------------------------------------- 调色
 def load_lut(path):
-    """读美白用的 64³ 立方体 LUT（8x8 网格拼成的 512x512 图）。"""
-    if _LUT["tried"]:
+    """读美白用的 64³ 立方体 LUT（8x8 网格拼成的 512x512 图）。
+
+    缓存键是「路径 + 文件指纹」：旧实现用单个 tried 开关，第一次缺文件就
+    永久返回 None，用户后来补上 LUT 仍然不生效；换一张 LUT 也读不到。
+    """
+    key = str(path or "")
+    try:
+        stat = os.stat(path)
+        stamp = (key, stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        stamp = (key, None, None)
+    if _LUT["key"] == stamp:
         return _LUT["table"]
-    _LUT["tried"] = True
-    if not os.path.exists(path):
+    _LUT["key"] = stamp
+    if stamp[1] is None:
+        _LUT["table"] = None
         print("[Portrait Matte] 美白 LUT 没找到（%s），美白参数会被忽略" % path)
         return None
     grid = np.asarray(Image.open(path).convert("RGB"))

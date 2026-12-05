@@ -756,6 +756,13 @@ def call_api(url: str, key: str, model: str, messages: list, meta=None) -> str:
               "缺失，长段落建议拆成几次翻；这份结果不会进缓存。" % model)
     # 原样返回：清洗交给 clean_answer 统一做（它要先剥围栏再剥引号，
     # 这里先剥一层反引号会让围栏正则永远匹配不上）。
+    if content is None:
+        # 模型返回 {"content": null} 时 str(None) 会得到字符串 "None"，
+        # clean_answer 照样收下、translate() 再把它写进缓存，之后每次重跑
+        # 都拿到这个假译文。宁可报错，也不让空结果进缓存。
+        raise RuntimeError(
+            "QG 翻译：模型返回的 content 是空的（null），没有拿到译文。"
+            "换一个模型或服务再试。")
     return str(content)
 
 

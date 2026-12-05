@@ -194,8 +194,12 @@ def resolve_in_roots(parts, roots):
     for root in roots:
         path = os.path.normpath(os.path.join(root, *parts))
         try:
-            base = os.path.normcase(os.path.abspath(root))
-            target = os.path.normcase(os.path.abspath(path))
+            # 必须解析符号链接后再比：只比 abspath 时，候选根下一个指向
+            # 库外的软链文件「看起来仍在根内」，逃逸防护形同虚设。root
+            # 自身是软链（挂载模型库）时 base 与 target 会一起解析到真实
+            # 位置，正常模型照样能加载。
+            base = os.path.normcase(os.path.realpath(root))
+            target = os.path.normcase(os.path.realpath(path))
             if os.path.commonpath([base, target]) != base:
                 continue
         except ValueError:

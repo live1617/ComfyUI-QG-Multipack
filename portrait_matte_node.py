@@ -203,6 +203,24 @@ class QGPortraitMatte(io.ComfyNode):
         misses = 0
         first_note = ""
 
+        def _hd_from_out(arr):
+            """兜底分支的高清版：目标尺寸长边不足 600 时等比放大。
+
+            主路径第 8 步会用 fg_cut/a_cut 在 hd 尺寸重新合成；没脸和
+            只换背景这两条分支没有裁剪结果，只能把成品等比放大，但长边
+            >=600 的尺寸承诺必须与主路径一致，否则 hd 输出会缩水。
+            """
+            long_side = max(600, out_w, out_h)
+            scale = long_side / float(max(out_w, out_h))
+            if scale <= 1.0:
+                return arr
+            hd_w = max(1, int(round(out_w * scale)))
+            hd_h = max(1, int(round(out_h * scale)))
+            out_pil = Image.fromarray((arr * 255.0).astype(np.uint8), "RGB")
+            return np.asarray(
+                out_pil.resize((hd_w, hd_h), Image.LANCZOS),
+                dtype=np.float32) / 255.0
+
         for index in range(int(batch.shape[0])):
             pil = _to_pil(batch[index].cpu().numpy())
             src = np.asarray(pil)
@@ -226,7 +244,7 @@ class QGPortraitMatte(io.ComfyNode):
                 arr = np.asarray(out, dtype=np.float32) / 255.0
                 outs.append(arr)
                 masks.append(np.asarray(alpha, dtype=np.float32) / 255.0)
-                hds.append(arr)
+                hds.append(_hd_from_out(arr))
                 continue
 
             # 4. 检测 + 摆平
@@ -245,7 +263,7 @@ class QGPortraitMatte(io.ComfyNode):
                 arr = np.asarray(out, dtype=np.float32) / 255.0
                 outs.append(arr)
                 masks.append(mask)
-                hds.append(arr)
+                hds.append(_hd_from_out(arr))
                 continue
 
             # 6. 裁剪框：头顶优先用 alpha 顶行

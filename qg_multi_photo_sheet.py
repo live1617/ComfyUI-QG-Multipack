@@ -127,6 +127,10 @@ def parse_color(value):
 
 def _to_pil(frame):
     array = (frame.detach().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
+    if array.shape[-1] == 4:
+        # 保留 alpha，交给 render_multi_sheet 合成到纸张底色；在这里直接
+        # 丢 alpha 会让透明区（RGB 常为 0）在纸上变成黑块。
+        return Image.fromarray(array, "RGBA").copy()
     return Image.fromarray(array[..., :3], "RGB").copy()
 
 
@@ -138,8 +142,8 @@ def _to_tensor(image):
 def render_multi_sheet(frames, plan: MultiSheetPlan, bg_color="#FFFFFF",
                        border_px=0, border_color="#000000"):
     """按 plan 把每帧居中裁切进格子，拼成一张纸（PIL 图像）。"""
-    canvas = Image.new("RGB", (plan.canvas_w, plan.canvas_h),
-                       parse_color(bg_color))
+    bg = parse_color(bg_color)
+    canvas = Image.new("RGB", (plan.canvas_w, plan.canvas_h), bg)
     stroke = parse_color(border_color)
     border_px = max(0, int(border_px))
     size = (plan.cell_w, plan.cell_h)
@@ -152,8 +156,16 @@ def render_multi_sheet(frames, plan: MultiSheetPlan, bg_color="#FFFFFF",
         y = plan.origin_y + row * plan.step_y
         # 兼容 PIL 与 tensor 两种帧（execute 传 PIL，测试/复用可传 tensor）
         pil = frame if isinstance(frame, Image.Image) else _to_pil(frame)
-        crop = ImageOps.fit(pil.convert("RGB"), size,
-                            method=Image.Resampling.LANCZOS)
+        # RGBA 透明区直接 convert("RGB") 会变黑块；先按 alpha 合成到
+        # 纸张底色，透明背景的人像贴在纸上才自然。
+        if pil.mode in ("RGBA", "LA") or (
+                pil.mode == "P" and "transparency" in pil.info):
+            rgba = pil.convert("RGBA")
+            pil = Image.alpha_composite(
+                Image.new("RGBA", rgba.size, bg + (255,)), rgba).convert("RGB")
+        else:
+            pil = pil.convert("RGB")
+        crop = ImageOps.fit(pil, size, method=Image.Resampling.LANCZOS)
         if border_px:
             draw = ImageDraw.Draw(crop)
             draw.rectangle([0, 0, size[0] - 1, size[1] - 1],

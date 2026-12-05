@@ -172,6 +172,13 @@ class QGFaceAlign(io.ComfyNode):
             raise ValueError(
                 "QG 人脸对齐：目标图像是空的（batch 为 0 帧），"
                 "检查上游是否把帧全部过滤掉了。")
+        if len(target_image) > 1:
+            # 对齐算法围绕单张脸（多张脸取离中心最近的一张），旧实现只算
+            # 首帧却把其余帧丢弃/原样返回，batch 会静默坍缩成 1 帧。明确
+            # 拒绝多帧，让用户先用批次拆分节点逐帧处理。
+            raise ValueError(
+                "QG 人脸对齐一次只处理一张目标图，收到 %d 帧。"
+                "请先用批次拆分节点逐帧处理。" % len(target_image))
         target_rgb = _tensor_to_rgb(target_image)
         target_pil = Image.fromarray(target_rgb)
 

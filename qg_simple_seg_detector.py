@@ -127,10 +127,12 @@ def _dilate_mask(mask, amount):
 
 
 def _to_uint8_rgb(image):
-    """ComfyUI IMAGE [B,H,W,3] float 0..1 -> 首帧 RGB uint8 [H,W,3]。
+    """ComfyUI IMAGE [B,H,W,3|4] float 0..1 -> 首帧 RGB uint8 [H,W,3]。
 
     空批次（0 帧）没有首帧可转，直接给中文错误——否则会抛 IndexError，
-    用户看不懂是哪个节点、为什么。
+    用户看不懂是哪个节点、为什么。ComfyUI IMAGE 允许 4 通道（RGBA），
+    alpha 必须裁掉：YOLO 吃 3 通道 BGR、SAM 吃 3 通道 RGB，喂 4 通道会
+    在两个后端内部直接报通道数不匹配。
     """
     frame = image[0] if len(image) else None
     if frame is None:
@@ -138,6 +140,7 @@ def _to_uint8_rgb(image):
     arr = frame.detach().cpu().numpy() if hasattr(frame, "detach") else np.asarray(frame)
     arr = np.nan_to_num(np.asarray(arr, dtype=np.float32), nan=0.0, posinf=1.0, neginf=0.0)
     arr = np.clip(arr, 0.0, 1.0)
+    arr = arr[..., :3]  # RGBA → RGB；3 通道原样，避免两个后端收到 4 通道
     return (arr * 255.0 + 0.5).astype(np.uint8)
 
 

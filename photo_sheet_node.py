@@ -239,6 +239,14 @@ def rescale_for_dpi(photo: Image.Image, photo_dpi: int, sheet_dpi: int):
     scale = float(sheet_dpi) / float(photo_dpi)
     width = max(1, int(round(photo.width * scale)))
     height = max(1, int(round(photo.height * scale)))
+    # 极端 dpi 比（photo_dpi=1、sheet_dpi=3000）会把小图放大到几十万像素
+    # 见方，PIL resize 直接 MemoryError。夹到项目统一的安全上限，并在
+    # note 里保留换算前后尺寸，让用户看得出被夹过。
+    limit = 16384
+    if width > limit or height > limit:
+        shrink = min(limit / float(width), limit / float(height))
+        width = max(1, int(width * shrink))
+        height = max(1, int(height * shrink))
     if (width, height) == (photo.width, photo.height):
         return photo, None
     note = (photo.width, photo.height, width, height, photo_dpi, sheet_dpi)

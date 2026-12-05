@@ -236,15 +236,29 @@ def post_stream(target: dict, payload: dict, on_delta=None) -> str:
     try:
         with _opener(target["endpoint"]).open(request, timeout=TIMEOUT) as response:
             ctype = str(response.headers.get("Content-Type") or "").lower()
-            if "event-stream" not in ctype and "json" in ctype:
-                text = extract_text(json.loads(response.read().decode("utf-8")))
-                if on_delta:
-                    on_delta(text)
-                return text
+            lines = response
+            if "event-stream" not in ctype:
+                # 中转站常把整包 JSON 标成 text/plain，或干脆不给 Content-Type。
+                # 只看响应头会误走 SSE 循环，一行 data: 都读不到，最后报
+                # 「没有取到任何文本」。先整包读进来试 JSON，不是 chat 格式
+                # 再退回按行解析（兼容不带 Content-Type 的 SSE）。
+                body = response.read().decode("utf-8", "replace")
+                stripped = body.strip()
+                if stripped.startswith(("{", "[")):
+                    try:
+                        text = extract_text(json.loads(stripped))
+                    except (ValueError, RuntimeError):
+                        pass
+                    else:
+                        if on_delta:
+                            on_delta(text)
+                        return text
+                lines = stripped.splitlines()
 
             text, fallback = "", ""
-            for raw in response:
-                line = raw.decode("utf-8", "replace").strip()
+            for raw in lines:
+                line = (raw.decode("utf-8", "replace").strip()
+                        if isinstance(raw, bytes) else str(raw).strip())
                 if not line.startswith("data:"):
                     continue
                 chunk = line[5:].strip()
@@ -312,8 +326,21 @@ def _throttle(qps_gap: float = QPS_GAP) -> None:
 
 
 def _error_code(payload: dict):
-    if isinstance(payload, dict) and isinstance(payload.get("error_code"), str):
-        return payload["error_code"]
+    """百度错误码：接口有时给字符串、有时给数字，统一成字符串。
+
+    旧实现只认 str，数字码（如 52003）会被当作成功响应，_rows_to_text
+    拿到空结果，上层误以为翻译成功、不再降级到别的服务商。
+    """
+    if not isinstance(payload, dict):
+        return None
+    code = payload.get("error_code")
+    if code is None or isinstance(code, bool):
+        return None
+    if isinstance(code, float) and code.is_integer():
+        code = int(code)
+    if isinstance(code, (str, int, float)):
+        text = str(code).strip()
+        return text or None
     return None
 
 
