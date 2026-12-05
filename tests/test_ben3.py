@@ -172,5 +172,86 @@ finally:
     node._get_runner = original_get_runner
     node._empty_cache = original_empty_cache
 
+# ---------------------------------------------------------------------------
+# 五、释放显存集成：主节点 keep_model_loaded=False  ==  独立释放节点
+# ---------------------------------------------------------------------------
+class _FakeRunner:
+    """只记录 to() 调用，不依赖真实模型权重。"""
+
+    def __init__(self, tag):
+        self.tag = tag
+        self.moved_to = []
+
+    def to(self, device):
+        self.moved_to.append(str(device))
+
+
+class _BadRunner:
+    """模拟单个 runner 卸载失败，验证不影响其余实例与缓存清理。"""
+
+    def __init__(self):
+        self.moved_to = []
+
+    def to(self, device):
+        raise RuntimeError("mock unload failure")
+
+
+_orig_empty_cache_2 = node._empty_cache
+_orig_get_runner_2 = node._get_runner
+_orig_cache_2 = node._MODEL_CACHE
+try:
+    node._get_runner = lambda *a, **kw: make_runner(torch.full((1, 4, 4), 0.5))
+    node._empty_cache = lambda: called.update(empty2=True)
+
+    # 主节点关掉「保留模型显存」：应清空全部缓存 + 所有 runner 移 CPU + 清显存
+    node._MODEL_CACHE = __import__("collections").OrderedDict()
+    r1, r2 = _FakeRunner("r1"), _FakeRunner("r2")
+    node._MODEL_CACHE["a"] = r1
+    node._MODEL_CACHE["b"] = r2
+    called["empty2"] = False
+    node.QGBEN3RemoveBackground().run(
+        torch.rand(1, 4, 4, 3), keep_model_loaded=False)
+    check("主节点关开关清空全部缓存", len(node._MODEL_CACHE) == 0,
+          str(list(node._MODEL_CACHE)))
+    check("主节点关开关卸载全部 runner",
+          all(any("cpu" in str(d) for d in r.moved_to) for r in (r1, r2)),
+          "%s / %s" % (r1.moved_to, r2.moved_to))
+    check("主节点关开关清显存", called.get("empty2") is True)
+
+    # 独立释放节点：行为应与主节点完全一致
+    r3 = _FakeRunner("r3")
+    node._MODEL_CACHE["c"] = r3
+    called["empty2"] = False
+    check("独立节点返回空元组", node.QGBEN3UnloadModels().run() == ())
+    check("独立节点清空全部缓存", len(node._MODEL_CACHE) == 0)
+    check("独立节点卸载 runner", any("cpu" in str(d) for d in r3.moved_to),
+          str(r3.moved_to))
+    check("独立节点清显存", called.get("empty2") is True)
+
+    # 保留开关打开：当前行为不变，缓存不动
+    r4 = _FakeRunner("r4")
+    node._MODEL_CACHE["d"] = r4
+    called["empty2"] = False
+    node.QGBEN3RemoveBackground().run(
+        torch.rand(1, 4, 4, 3), keep_model_loaded=True)
+    check("保留开关不清空缓存", len(node._MODEL_CACHE) == 1)
+    check("保留开关不移 CPU", not r4.moved_to, str(r4.moved_to))
+    check("保留开关不清显存", called.get("empty2") is False)
+
+    # 单个 runner 卸载失败：不影响其余 runner，仍清空缓存并清显存
+    bad, good = _BadRunner(), _FakeRunner("good")
+    node._MODEL_CACHE["bad"] = bad
+    node._MODEL_CACHE["good"] = good
+    called["empty2"] = False
+    node._unload_all_models()
+    check("卸载失败不影响其余 runner",
+          any("cpu" in str(d) for d in good.moved_to), str(good.moved_to))
+    check("卸载失败仍清空缓存", len(node._MODEL_CACHE) == 0)
+    check("卸载失败仍清显存", called.get("empty2") is True)
+finally:
+    node._MODEL_CACHE = _orig_cache_2
+    node._empty_cache = _orig_empty_cache_2
+    node._get_runner = _orig_get_runner_2
+
 print("TOTAL %d / FAIL %d" % (_np, _fail))
 sys.exit(1 if _fail else 0)

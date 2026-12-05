@@ -228,7 +228,7 @@ Load Image ──▶ image   QG_FaceRectify   image ──▶ 后面的抠图 / 
 
 **作用**：BEN3（DINOv3 ViT-B/16 编码器 + DPT 分割头）一体化抠图。一次前向输出三个候选遮罩并由打分头自动选最优，再缩回原尺寸输出 RGBA 前景与 alpha 遮罩。权重加载、缓存、释放都在这一个节点里，不需要单独的 Loader。
 
-**怎么接线**：`Load Image`（或视频帧序列）→ `QG_BEN3RemoveBackground`；`image` 接 Save Image / 合成节点，`mask` 接其它遮罩节点。显存吃紧时在工作流末尾接 `QG_BEN3UnloadModels`，把上游 `image` 接进它的可选口以保证执行顺序。
+**怎么接线**：`Load Image`（或视频帧序列）→ `QG_BEN3RemoveBackground`；`image` 接 Save Image / 合成节点，`mask` 接其它遮罩节点。显存吃紧时把主节点的 `keep_model_loaded` 关掉即可——执行完会清空全部 BEN3 缓存并释放显存，无需再单独挂 `QG_BEN3UnloadModels`。后者保留用于兼容已有工作流（例如在无关节点之后按需手动回收）。
 
 **控件**（9 个必填）：
 
@@ -242,7 +242,7 @@ Load Image ──▶ image   QG_FaceRectify   image ──▶ 后面的抠图 / 
 | `background` | `transparent` | `transparent` 出 RGBA；`black`/`white`/`green`/`custom` 出合成到纯色的 RGB |
 | `custom_color_hex` | `#00FF00` | `custom` 模式的背景色 |
 | `invert_mask` | `False` | 反转 MASK 与 alpha |
-| `keep_model_loaded` | `True` | 关掉则执行后把模型移回 CPU 并清显存 |
+| `keep_model_loaded` | `True` | 关掉则执行后清空全部 BEN3 缓存并释放显存，等价于独立的「释放显存」节点；连续跑多张时开着更快 |
 
 **输出**：`image`（RGBA 或纯色底 RGB）、`mask`（8 位 alpha，`[B,H,W]`，白=前景）。
 

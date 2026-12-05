@@ -1855,7 +1855,7 @@
       },
       "keep_model_loaded": {
         "name": "保留模型显存",
-        "tooltip": "关掉后执行完把模型移回 CPU 并清显存；连续跑多张时开着更快。"
+        "tooltip": "关掉后清空全部 BEN3 模型缓存并释放显存，与独立的「QG BEN3 释放显存」节点效果相同；连续跑多张时开着更快。"
       }
     },
     "outputs": {
@@ -1871,7 +1871,7 @@
   },
   "QG_BEN3UnloadModels": {
     "display_name": "QG BEN3 释放显存",
-    "description": "手动把缓存的所有 BEN3 模型移回 CPU、清空缓存并释放显存。放在工作流末尾按需回收。",
+    "description": "手动把缓存的所有 BEN3 模型移回 CPU、清空缓存并释放显存。放在工作流末尾按需回收；主节点关掉「保留模型显存」可达到相同效果，无需额外挂本节点。",
     "inputs": {
       "images": {
         "name": "图像",

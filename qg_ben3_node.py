@@ -128,6 +128,22 @@ def _evict_cache(active_key: _CACHE_KEY) -> None:
     _empty_cache()
 
 
+def _unload_all_models() -> None:
+    """彻底释放全部 BEN3 模型：移回 CPU、清空缓存字典、清显存缓存。
+
+    供主节点「保留模型显存=False」与独立释放节点共用，保证两个入口
+    行为完全一致——关掉开关即等价于执行一次「QG BEN3 释放显存」节点。
+    单个 runner 卸载失败不影响其余实例与缓存清理。
+    """
+    for runner in list(_MODEL_CACHE.values()):
+        try:
+            runner.to(torch.device("cpu"))
+        except Exception:
+            pass
+    _MODEL_CACHE.clear()
+    _empty_cache()
+
+
 _BACKGROUND_CHOICES = ["transparent", "black", "white", "green", "custom"]
 _PRECISION_CHOICES = ["auto", "fp16", "bf16", "fp32"]
 
@@ -274,7 +290,7 @@ class QGBEN3RemoveBackground(io.ComfyNode):
                 io.Boolean.Input("invert_mask", default=False, tooltip=
                     "反转 MASK 与 alpha。"),
                 io.Boolean.Input("keep_model_loaded", default=True, tooltip=
-                    "False 时执行后把模型移回 CPU 并清显存缓存。"),
+                    "关掉后清空全部 BEN3 模型缓存并释放显存，与独立的「QG BEN3 释放显存」节点效果相同；连续跑多张时开着更快。"),
             ],
             outputs=[
                 io.Image.Output("image"),
@@ -310,12 +326,7 @@ class QGBEN3RemoveBackground(io.ComfyNode):
             )
         finally:
             if not keep_model_loaded:
-                runner.to(torch.device("cpu"))
-                for key, cached in _MODEL_CACHE.items():
-                    if cached is runner:
-                        _MODEL_CACHE.move_to_end(key, last=False)
-                        break
-                _empty_cache()
+                _unload_all_models()
         return (output_images, masks)
 
 
@@ -349,13 +360,7 @@ class QGBEN3UnloadModels(io.ComfyNode):
         return io.NodeOutput(*cls().run(images))
 
     def run(self, images=None):
-        for runner in _MODEL_CACHE.values():
-            try:
-                runner.to(torch.device("cpu"))
-            except Exception:
-                pass
-        _MODEL_CACHE.clear()
-        _empty_cache()
+        _unload_all_models()
         return ()
 
 

@@ -75,7 +75,7 @@
           "BOOLEAN",
           {
             "default": true,
-            "tooltip": "False 时执行后把模型移回 CPU 并清显存缓存。"
+            "tooltip": "关掉后清空全部 BEN3 模型缓存并释放显存，与独立的「QG BEN3 释放显存」节点效果相同；连续跑多张时开着更快。"
           }
         ],
         "model_name": [
