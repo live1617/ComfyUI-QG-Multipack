@@ -533,7 +533,7 @@ Two matting weights are redistributed **unmodified** with this pack at
 
 ## ComfyUI-BEN3-V3 (user-owned) — BEN3 Remove Background (MIT)
 
-`QG_BEN3RemoveBackground` / `QG_BEN3UnloadModels` were merged from the user's
+`QG_BEN3RemoveBackground` was merged from the user's
 own plugin `ComfyUI-BEN3-V3` v1.0.0 (built 2026-12-03). Its `ben3_runtime.py`
 is the user's code, distributed under the MIT license reproduced verbatim in
 `LICENSE-BEN3-MIT.txt`. The runtime's own header credits

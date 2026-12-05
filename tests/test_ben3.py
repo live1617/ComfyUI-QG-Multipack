@@ -53,15 +53,14 @@ rt = _load("ben3_runtime")
 # ---------------------------------------------------------------------------
 # 一、节点契约
 # ---------------------------------------------------------------------------
-check("注册两个节点", set(node.NODE_CLASS_MAPPINGS) == {
-    "QG_BEN3RemoveBackground", "QG_BEN3UnloadModels"},
+check("只注册抠图节点", set(node.NODE_CLASS_MAPPINGS) == {
+    "QG_BEN3RemoveBackground"},
     str(list(node.NODE_CLASS_MAPPINGS)))
 check("显示名中文", node.NODE_DISPLAY_NAME_MAPPINGS[
     "QG_BEN3RemoveBackground"] == "QG BEN3 抠图")
 check("去背景节点返回 IMAGE + MASK",
       qg_v3_contract.outputs_of(node.QGBEN3RemoveBackground)[0] == ("IMAGE", "MASK"))
-check("释放显存节点是输出节点",
-      node.QGBEN3UnloadModels.GET_SCHEMA().is_output_node is True)
+check("独立释放节点已移除", not hasattr(node, "QGBEN3UnloadModels"))
 
 spec_in = qg_v3_contract.inputs_v1(node.QGBEN3RemoveBackground)["required"]
 params = list(inspect.signature(node.QGBEN3RemoveBackground.run).parameters)
@@ -84,17 +83,19 @@ check("英文 description 全 ASCII", all(
 # ---------------------------------------------------------------------------
 nd = json.load(open(PKG / "locales/zh/nodeDefs.json", encoding="utf-8"))
 tr = json.load(open(PKG / "translations/zh-CN/Nodes/ComfyUI-QG-Multipack.json", encoding="utf-8"))
-check("两份词表节点数 32", len(nd) == len(tr) == 32, "%d/%d" % (len(nd), len(tr)))
-for key in ("QG_BEN3RemoveBackground", "QG_BEN3UnloadModels"):
+check("两份词表节点数 31", len(nd) == len(tr) == 31, "%d/%d" % (len(nd), len(tr)))
+for key in ("QG_BEN3RemoveBackground",):
     check(key + " 两份词表都有", key in nd and key in tr)
     check(key + " 输入名齐全", set(nd[key]["inputs"]) == set(tr[key]["inputs"]))
     check(key + " 无恒等翻译", all(
         name != v.get("name", "") for name, v in nd[key]["inputs"].items()))
+check("释放显存节点词条已移除",
+      "QG_BEN3UnloadModels" not in nd and "QG_BEN3UnloadModels" not in tr)
 check("精度选项中文", nd["QG_BEN3RemoveBackground"]["inputs"]["precision"]["options"]["fp16"] != "fp16")
 check("背景选项中文", nd["QG_BEN3RemoveBackground"]["inputs"]["background"]["options"]["green"] != "green")
 check("遮罩输出中文名", nd["QG_BEN3RemoveBackground"]["outputs"]["1"]["name"] == "遮罩")
 readme = (PKG / "README.md").read_text(encoding="utf-8")
-check("README 覆盖节点数 32", "覆盖全部 32 个节点" in readme)
+check("README 覆盖节点数 31", "覆盖全部 31 个节点" in readme)
 
 # ---------------------------------------------------------------------------
 # 三、运行时数值分支（stub 推理，不加载权重）
@@ -217,16 +218,6 @@ try:
           all(any("cpu" in str(d) for d in r.moved_to) for r in (r1, r2)),
           "%s / %s" % (r1.moved_to, r2.moved_to))
     check("主节点关开关清显存", called.get("empty2") is True)
-
-    # 独立释放节点：行为应与主节点完全一致
-    r3 = _FakeRunner("r3")
-    node._MODEL_CACHE["c"] = r3
-    called["empty2"] = False
-    check("独立节点返回空元组", node.QGBEN3UnloadModels().run() == ())
-    check("独立节点清空全部缓存", len(node._MODEL_CACHE) == 0)
-    check("独立节点卸载 runner", any("cpu" in str(d) for d in r3.moved_to),
-          str(r3.moved_to))
-    check("独立节点清显存", called.get("empty2") is True)
 
     # 保留开关打开：当前行为不变，缓存不动
     r4 = _FakeRunner("r4")

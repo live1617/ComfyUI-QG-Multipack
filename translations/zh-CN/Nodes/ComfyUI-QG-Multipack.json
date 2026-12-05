@@ -862,14 +862,5 @@
       "image": "图像",
       "mask": "遮罩"
     }
-  },
-  "QG_BEN3UnloadModels": {
-    "title": "QG BEN3 释放显存",
-    "description": "手动把缓存的所有 BEN3 模型移回 CPU、清空缓存并释放显存。放在工作流末尾按需回收。",
-    "inputs": {
-      "images": "图像"
-    },
-    "widgets": {},
-    "outputs": {}
   }
 }

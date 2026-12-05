@@ -59,7 +59,7 @@ ComfyUI 自定义节点包，界面里的品牌名是「QG 工具」，节点都
 
 下面按一条典型工作流的**数据流顺序**排：图进画布 → 矫正朝向 → 对齐分辨率 → 抠图 / 反推 → 优化 / 翻译提示词 → 采样；末尾是谷歌翻译。
 
-本节覆盖全部 32 个节点（含并入的证件照 / 排版 / 拼版 / 水印 7 个节点，以及自 QG-tools 中转移植的谷歌翻译）。
+本节覆盖全部 31 个节点（含并入的证件照 / 排版 / 拼版 / 水印 7 个节点，以及自 QG-tools 中转移植的谷歌翻译）。
 
 每节固定四块：作用、怎么接线、控件说明、输出怎么接。参数默认值都是「拖出来就是能跑」的那一档，先把默认值跑通再调。
 
@@ -101,7 +101,7 @@ weights。**用户自己放的同名权重优先**，内置副本只在用户目
 
 ### 来源：哪些是原创，哪些是搬运
 
-32 个节点里 28 个自行实现或按 GPL 移植并声明，4 个按 MIT 移植或合并（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植、`QG_BEN3RemoveBackground` 与 `QG_BEN3UnloadModels` 合并自用户自有 MIT 插件）。逐节点的上游/参考对象、逐行相似度口径与数值、以及几个容易误会的点，见 **[SOURCE-NOTES.md](SOURCE-NOTES.md)**；作者、许可证全文与逐项代码拆分见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+31 个节点里 28 个自行实现或按 GPL 移植并声明，3 个按 MIT 移植或合并（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植、`QG_BEN3RemoveBackground` 合并自用户自有 MIT 插件）。逐节点的上游/参考对象、逐行相似度口径与数值、以及几个容易误会的点，见 **[SOURCE-NOTES.md](SOURCE-NOTES.md)**；作者、许可证全文与逐项代码拆分见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 ### `QG_FaceRectify` 人脸自动矫正
 
@@ -222,13 +222,13 @@ Load Image ──▶ image   QG_FaceRectify   image ──▶ 后面的抠图 / 
 - 同一个模型重复运行不会重新加载；**切换模型会先卸掉上一个**，显存不会叠加。
 - CPU 上极慢（`BiRefNet_lite-matting` 单张 84 秒，`BiRefNet-portrait` 近 5 分钟）。速度实测表见[这里的「速度提醒」](#速度提醒)。
 
-### `QG_BEN3RemoveBackground` / `QG_BEN3UnloadModels` BEN3 抠图
+### `QG_BEN3RemoveBackground` BEN3 抠图
 
 > **来源：用户自有插件合并**。来自 `ComfyUI-BEN3-V3` v1.0.0（2026-12-03），原节点层是 ComfyUI V3 API，合并时改写为本包统一的 V1 风格；推理运行时 `ben3_runtime.py` 沿用原实现（MIT，见 `LICENSE-BEN3-MIT.txt`），另补了 NaN 防护与空批次直通。原插件的 `BEN3V3*` 节点 key 已改为 `QG_BEN3*`，老工作流需重连。
 
 **作用**：BEN3（DINOv3 ViT-B/16 编码器 + DPT 分割头）一体化抠图。一次前向输出三个候选遮罩并由打分头自动选最优，再缩回原尺寸输出 RGBA 前景与 alpha 遮罩。权重加载、缓存、释放都在这一个节点里，不需要单独的 Loader。
 
-**怎么接线**：`Load Image`（或视频帧序列）→ `QG_BEN3RemoveBackground`；`image` 接 Save Image / 合成节点，`mask` 接其它遮罩节点。显存吃紧时把主节点的 `keep_model_loaded` 关掉即可——执行完会清空全部 BEN3 缓存并释放显存，无需再单独挂 `QG_BEN3UnloadModels`。后者保留用于兼容已有工作流（例如在无关节点之后按需手动回收）。
+**怎么接线**：`Load Image`（或视频帧序列）→ `QG_BEN3RemoveBackground`；`image` 接 Save Image / 合成节点，`mask` 接其它遮罩节点。显存吃紧时把 `keep_model_loaded` 关掉即可——执行完会清空全部 BEN3 缓存并释放显存。
 
 **控件**（9 个必填）：
 
@@ -242,7 +242,7 @@ Load Image ──▶ image   QG_FaceRectify   image ──▶ 后面的抠图 / 
 | `background` | `transparent` | `transparent` 出 RGBA；`black`/`white`/`green`/`custom` 出合成到纯色的 RGB |
 | `custom_color_hex` | `#00FF00` | `custom` 模式的背景色 |
 | `invert_mask` | `False` | 反转 MASK 与 alpha |
-| `keep_model_loaded` | `True` | 关掉则执行后清空全部 BEN3 缓存并释放显存，等价于独立的「释放显存」节点；连续跑多张时开着更快 |
+| `keep_model_loaded` | `True` | 关掉则执行后清空全部 BEN3 缓存并释放显存；连续跑多张时开着更快 |
 
 **输出**：`image`（RGBA 或纯色底 RGB）、`mask`（8 位 alpha，`[B,H,W]`，白=前景）。
 
@@ -1018,7 +1018,7 @@ python -m pip install segment-anything-hq
 | --- | --- | --- |
 | `QG_MaskByName` | ComfyUI 内置的 `SAM3_Detect`（`comfy_extras/nodes_sam3.py`），以及 SAM3 权重 `sam3.1_multiplex_fp16.safetensors`（放 `models/checkpoints`，或 `extra_model_paths.yaml` 里配置的任一 checkpoints 目录） | 节点仍在菜单里；下拉里可能列出别的 checkpoint，运行时报「这不是 SAM 3 权重」 |
 | `QG_BiRefNet` | pip：`timm`、`transformers`、`opencv-python`；权重按需从 HuggingFace 下载 | 缺 pip 包时节点能拖出来，**运行时**才报 ImportError；权重首次运行自动下载（见下一节） |
-| `QG_BEN3RemoveBackground` / `QG_BEN3UnloadModels` | pip：`transformers>=4.56`（DINOv3ViTModel）、`opencv-python`；权重按需从 HuggingFace 下载或手动放置 | 缺 transformers 新版时整包加载阶段跳过这两个节点，其余节点不受影响；权重首次运行自动下载 |
+| `QG_BEN3RemoveBackground` | pip：`transformers>=4.56`（DINOv3ViTModel）、`opencv-python`；权重按需从 HuggingFace 下载或手动放置 | 缺 transformers 新版时整包加载阶段跳过该节点，其余节点不受影响；权重首次运行自动下载 |
 | `QG_FaceRectify` | pip：`dlib-bin`；`opencv-python`；随包的 `shape_predictor_5_face_landmarks.dat` | 缺 `dlib` 时运行报 ImportError；缺 `.dat` 时原图直通并在控制台打一行提示 |
 | `QG_Translate` | 外部大模型 API 与 Key（DeepSeek / Kimi / 通义 / 智谱 / SiliconFlow / OpenRouter / Ollama / 自定义） | 没配 Key 运行会报 401，原因画在节点下方 |
 | `QG_PromptTranslate` | 百度翻译（appid + key），或上面任一 LLM 服务商 | 同上，失败原因同样画在节点下方 |

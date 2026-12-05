@@ -196,10 +196,7 @@ const TOOLTIPS = {
     "background": "transparent 输出带 alpha 的 RGBA；其余输出合成到纯色背景的 RGB。",
     "custom_color_hex": "background=custom 时生效，如 #00FF00。",
     "invert_mask": "反转 MASK 与 alpha：主体变透明、背景留下。",
-    "keep_model_loaded": "关掉后执行完把模型移回 CPU 并清显存；连续跑多张时开着更快。",
-  },
-  "QG_BEN3UnloadModels": {
-    "images": "可选：接上游图像保证本节点在去背景之后执行；不影响输出。",
+    "keep_model_loaded": "关掉后执行完立即清空全部 BEN3 模型缓存并释放显存；连续跑多张时开着更快。",
   },
 };
 

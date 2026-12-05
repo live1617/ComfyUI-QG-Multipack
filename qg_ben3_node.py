@@ -4,12 +4,13 @@
 其中 nodes.py 是 ComfyUI V3 `io.ComfyNode` 实现，ben3_runtime.py 是推理
 运行时。本包统一用 V1 `NODE_CLASS_MAPPINGS` 注册，ComfyUI 对同一插件目录
 只会走 V1 分支（有 NODE_CLASS_MAPPINGS 时不再调用 comfy_entrypoint），
-所以这里把两个节点的 schema 翻译成 V1 写法；算法与权重解析逻辑沿用
+所以这里把节点的 schema 翻译成 V1 写法；算法与权重解析逻辑沿用
 ben3_runtime.py 与从原 nodes.py 搬来的模型发现/缓存代码。
 
-节点 ID 从 BEN3V3RemoveBackground / BEN3V3UnloadModels 改为
-QG_BEN3RemoveBackground / QG_BEN3UnloadModels（本包所有节点统一 QG_ 前缀）。
-原插件工作流需重连这两个节点，其余参数名与默认值保持一致。
+节点 ID 从 BEN3V3RemoveBackground 改为 QG_BEN3RemoveBackground
+（本包所有节点统一 QG_ 前缀）。原插件的独立释放节点 BEN3V3UnloadModels
+已移除：主节点关掉「保留模型显存」即执行同等的彻底释放。
+原插件工作流需重连该节点，其余参数名与默认值保持一致。
 
 运行时另按本包约定补了两处防护：遮罩 nan_to_num（半精度下 NaN 不能靠
 clamp 拦住）、空批次 [0,H,W] 直通（不能 torch.cat 空列表）。
@@ -131,9 +132,8 @@ def _evict_cache(active_key: _CACHE_KEY) -> None:
 def _unload_all_models() -> None:
     """彻底释放全部 BEN3 模型：移回 CPU、清空缓存字典、清显存缓存。
 
-    供主节点「保留模型显存=False」与独立释放节点共用，保证两个入口
-    行为完全一致——关掉开关即等价于执行一次「QG BEN3 释放显存」节点。
-    单个 runner 卸载失败不影响其余实例与缓存清理。
+    主节点「保留模型显存=False」时调用：关掉开关即在抠图结束后
+    彻底释放显存。单个 runner 卸载失败不影响其余实例与缓存清理。
     """
     for runner in list(_MODEL_CACHE.values()):
         try:
@@ -290,7 +290,7 @@ class QGBEN3RemoveBackground(io.ComfyNode):
                 io.Boolean.Input("invert_mask", default=False, tooltip=
                     "反转 MASK 与 alpha。"),
                 io.Boolean.Input("keep_model_loaded", default=True, tooltip=
-                    "关掉后清空全部 BEN3 模型缓存并释放显存，与独立的「QG BEN3 释放显存」节点效果相同；连续跑多张时开着更快。"),
+                    "关掉后执行完立即清空全部 BEN3 模型缓存并释放显存；连续跑多张时开着更快。"),
             ],
             outputs=[
                 io.Image.Output("image"),
@@ -330,45 +330,9 @@ class QGBEN3RemoveBackground(io.ComfyNode):
         return (output_images, masks)
 
 
-# ---------------------------------------------------------------------------
-# 节点 2：BEN3 Unload Models
-# ---------------------------------------------------------------------------
-class QGBEN3UnloadModels(io.ComfyNode):
-    """手动清空模型缓存、释放显存。"""
-
-    CATEGORY = "QG 工具"
-    SEARCH_ALIASES = ["BEN3", "unload", "释放显存", "清理缓存"]
-    DESCRIPTION = "Unload all cached BEN3 models and free GPU memory."
-    OUTPUT_NODE = True
-
-    @classmethod
-    def define_schema(cls):
-        return io.Schema(
-            node_id="QG_BEN3UnloadModels",
-            display_name="QG BEN3 释放显存",
-            category=cls.CATEGORY,
-            description=cls.DESCRIPTION,
-            search_aliases=cls.SEARCH_ALIASES,
-            inputs=[io.Image.Input("images", optional=True, tooltip=
-                "可选：接上游 IMAGE 保证本节点在去背景之后执行；不影响输出。")],
-            outputs=[],
-            is_output_node=True,
-        )
-
-    @classmethod
-    def execute(cls, images=None):
-        return io.NodeOutput(*cls().run(images))
-
-    def run(self, images=None):
-        _unload_all_models()
-        return ()
-
-
 NODE_CLASS_MAPPINGS = {
     "QG_BEN3RemoveBackground": QGBEN3RemoveBackground,
-    "QG_BEN3UnloadModels": QGBEN3UnloadModels,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "QG_BEN3RemoveBackground": "QG BEN3 抠图",
-    "QG_BEN3UnloadModels": "QG BEN3 释放显存",
 }

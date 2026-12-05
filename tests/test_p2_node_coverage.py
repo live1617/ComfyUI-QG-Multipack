@@ -101,8 +101,8 @@ shell = types.ModuleType("qg_pack_p2")
 shell.__path__ = [PKG]
 sys.modules["qg_pack_p2"] = shell
 
-# 23 个后端注册节点所在的模块（qwen_text_encode 与 qg_ben3_node 各注册 2 个 key，
-# 所以共 25 个后端注册 key）。
+# 23 个后端注册节点所在的模块（qwen_text_encode 注册 2 个 key；
+# qg_ben3_node 原 2 个，独立释放节点移除后只剩 1 个，共 24 个后端注册 key）。
 # 2026-11-25：9 个节点（颜色五件套 / 图像批次组合 / 图像合成 / 遮罩次序过滤 /
 # 图像与遮罩预览）已迁去 ComfyUI-QG-tools，从本清单移除。
 MODULES = [
@@ -156,9 +156,9 @@ def safe(name, fn, *args, **kwargs):
 
 
 # ---------------------------------------------------------------------------
-# 一、静态契约：23 个后端模块 / 25 个注册 key
+# 一、静态契约：23 个后端模块 / 24 个注册 key
 # ---------------------------------------------------------------------------
-print("== 一、静态契约（23 个模块 / 25 个 key） ==")
+print("== 一、静态契约（23 个模块 / 24 个 key） ==")
 
 all_keys = []
 class_info = {}
@@ -181,7 +181,7 @@ for module_name in MODULES:
         all_keys.append(key)
         class_info[key] = (module_name, path, cls, tree)
 
-check("后端注册 25 个 key", len(all_keys) == 25, "实际 %d" % len(all_keys))
+check("后端注册 24 个 key", len(all_keys) == 24, "实际 %d" % len(all_keys))
 check("后端 key 无重复", len(all_keys) == len(set(all_keys)))
 check("后端 key 全部 QG_ 前缀",
       all(k.startswith("QG_") for k in all_keys))
@@ -281,7 +281,7 @@ for key, (module_name, path, cls_name, tree) in sorted(class_info.items()):
     check("%s CATEGORY 在 QG 工具下" % key, isinstance(cat, str) and cat.startswith("QG 工具"),
           str(cat))
 
-check("25 个节点全部纳入检查", len(all_keys) == 25)
+check("24 个节点全部纳入检查", len(all_keys) == 24)
 
 # ---------------------------------------------------------------------------
 # 二、运行时：此前无节点级测试的模块

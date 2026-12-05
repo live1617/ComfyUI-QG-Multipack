@@ -27,7 +27,7 @@ ComfyUI-QG-Multipack/
 ├── qg_id_photo_size_picker.py  QG_IDPhotoSizePicker（尺寸选择，preset 可连裁剪/参数节点的下拉）
 ├── qg_multi_photo_sheet.py     QG_MultiPhotoSheet（多人各占一格拼到同一张纸，统一格居中裁切）
 ├── qg_remove_background_v2.py  QG_RemoveBackgroundV2（BiRefNet 粗分割 + ViTMatte/PyMatting/GuidedFilter 细节精修）
-├── qg_ben3_node.py             QG_BEN3RemoveBackground（V1，3 个 COMBO 留待批 2）+ QG_BEN3UnloadModels（V3，批 1 已迁）
+├── qg_ben3_node.py             QG_BEN3RemoveBackground（V3；独立释放节点已移除，用主节点 keep_model_loaded 开关）
 ├── ben3_runtime.py             BEN3 推理运行时（用户自有插件，MIT；含 NaN/空批次防护）
 ├── LICENSE-BEN3-MIT.txt / DINOV3-LICENSE.md  上者的 MIT 与 DINOv3 权重许可全文
 ├── web/                        前端脚本（逐个说明见 README「前端增强」一章）
@@ -345,3 +345,9 @@ V3 侧不必改属性名，直接用各输出类型的 `tooltip=` 参数 —— 
 至此 V1→V3 迁移与迁移期冻结项全部收清，无遗留待修条目（#102–#105 需真实外部资源或人工判断，不属代码缺陷）。
 
 **全量测试（批 3-L 后）**：44 个测试 → 40 通过 / 0 失败 / 4 exit2，与批 3-J/3-K 收官时完全一致（同样 4 个：`test_id_photo_prompt` / `test_photo_sheet_mixed` / `test_qwen_prompt_optimizer` / `test_qwen_text_encode`，均为工作区缺 Goohaitools 参考源码或 `comfy.quant_ops.ck` 环境项）。**#226 改动零回归。**
+
+### 移除独立释放显存节点（2026-12-05，V3 迁移后）
+
+应用户要求移除 `QG_BEN3UnloadModels`（"QG BEN3 释放显存"）。功能已由主节点 `QG_BEN3RemoveBackground` 的 `keep_model_loaded=False` 完整承担（复用同一 `_unload_all_models()`：全部 runner 移回 CPU + 清空缓存字典 + 清显存），故不再需要独立节点。
+
+连带改动：`qg_ben3_node.py` 删类与映射；两份词表 + `web/qg_i18n.js` 删词条；`tests/v3_baseline.json` 用 `--snapshot` 重录为 **31 节点**（节点条目删除 + tooltip 文案变更，无额外漂移）；README / SOURCE-NOTES / THIRD-PARTY-NOTICES / DEVELOPMENT 文件清单同步；7 个测试文件的「32 节点」断言改为 31。**注意：引用 `QG_BEN3UnloadModels` 的旧工作流加载时会提示节点缺失，需用主节点开关替代。**
