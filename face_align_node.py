@@ -189,6 +189,13 @@ class QGFaceAlign(io.ComfyNode):
         target_face = _face_helpers.detect(target_rgb, "center", confidence)
 
         has_reference = reference_image is not None and len(reference_image) > 0
+        if reference_image is not None and len(reference_image) > 1:
+            # 与 target 同口径：_tensor_to_rgb 只取首帧，多帧参考图会被
+            # 静默丢弃其余帧，用户以为整批都参与了对齐。明确拒绝，
+            # 让先用批次拆分节点逐帧处理。
+            raise ValueError(
+                "QG 人脸对齐：参考图一次只接受一张，收到 %d 帧。"
+                "请先用批次拆分节点逐帧处理。" % len(reference_image))
         reference_face = None
         reference_rgb = None
         if has_reference:

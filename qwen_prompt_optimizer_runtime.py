@@ -785,13 +785,19 @@ class QwenImageRuntime:
         unload_mode: str,
         model_path: str,
         mmproj_path: str | None,
+        context_size: int,
     ) -> None:
         cls._release_cuda_cache()
+        # 签名必须与 _ensure 的三元组 (模型, mmproj, context) 完全同口径。
+        # 旧实现只比前两项：同一模型下图片数变化会把 context 从 8192 抬到
+        # 32768，_ensure 会重建更大的 Llama，但这里误判为「模型没变」而
+        # 提前 return，跳过显存腾挪，n_gpu_layers=-1 下会甩层到 CPU/OOM。
         requested_signature = (
             os.path.abspath(model_path),
             os.path.abspath(mmproj_path) if mmproj_path else "",
+            int(context_size),
         )
-        current_signature = cls._signature[:2] if cls._signature is not None else None
+        current_signature = cls._signature
         if cls._llm is not None and current_signature == requested_signature:
             return
         free, _ = cls._memory_snapshot()
@@ -910,7 +916,7 @@ class QwenImageRuntime:
             else:
                 context_size = 32768
                 image_max_size = 256
-            cls._prepare_unload_mode(unload_mode, model_path, mmproj_path)
+            cls._prepare_unload_mode(unload_mode, model_path, mmproj_path, context_size)
             llm = cls._ensure(model_path, mmproj_path, vision_mode, context_size)
             loaded_at = time.perf_counter()
             language_wrapped_prompt = _wrap_user_prompt_for_language(

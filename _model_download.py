@@ -57,6 +57,11 @@ def http_download(url: str, dest: str, stall_seconds: float = 120.0,
     lock = _lock_for(dest)
     with lock:
         result: dict = {}
+        # 看门狗放弃后必须让后台线程也停下：否则半死连接一旦恢复，
+        # work() 会走到 os.replace 把「已宣告失败的下载」覆盖到目标文件，
+        # 用户手动补的正确模型会被旧内容顶掉。resp 暴露出来供超时关闭，
+        # 用来打断阻塞的 read()。
+        cancel: dict = {"abandoned": False, "resp": None}
 
         def work() -> None:
             try:
@@ -64,11 +69,16 @@ def http_download(url: str, dest: str, stall_seconds: float = 120.0,
                     url, headers={"User-Agent": _USER_AGENT})
                 with urllib.request.urlopen(req, timeout=30) as resp, \
                         open(dest_tmp, "wb") as fh:
+                    cancel["resp"] = resp
                     while True:
+                        if cancel["abandoned"]:
+                            return
                         chunk = resp.read(1 << 20)
                         if not chunk:
                             break
                         fh.write(chunk)
+                if cancel["abandoned"]:
+                    return
                 if min_bytes is not None:
                     got = os.path.getsize(dest_tmp)
                     if got < min_bytes:
@@ -78,7 +88,9 @@ def http_download(url: str, dest: str, stall_seconds: float = 120.0,
                 os.replace(dest_tmp, dest)
                 result["ok"] = True
             except Exception as exc:  # noqa: BLE001 - 任何失败都透传给主线程
-                result["error"] = exc
+                # 放弃后线程被 close(resp) 打断属预期，不再写回错误结果
+                if not cancel["abandoned"]:
+                    result["error"] = exc
 
         th = threading.Thread(target=work, daemon=True)
         th.start()
@@ -94,6 +106,18 @@ def http_download(url: str, dest: str, stall_seconds: float = 120.0,
                 last_size = size
                 last_change = time.time()
             elif time.time() - last_change > stall_seconds:
+                # 先立放弃标志，work() 在 read 循环与 os.replace 前都会检查，
+                # 不会再覆盖目标文件；再关闭响应打断阻塞的 read()，
+                # 然后 join 让文件句柄释放（Windows 上句柄未释放时
+                # os.remove 会静默失败，临时文件一直残留）。
+                cancel["abandoned"] = True
+                resp = cancel["resp"]
+                if resp is not None:
+                    try:
+                        resp.close()
+                    except Exception:  # noqa: BLE001 - 关闭失败也要继续放弃
+                        pass
+                th.join(timeout=10)
                 try:
                     if os.path.exists(dest_tmp):
                         os.remove(dest_tmp)

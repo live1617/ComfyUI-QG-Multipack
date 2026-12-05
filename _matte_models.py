@@ -54,6 +54,10 @@ _RMBG14_FILE = "rmbg-1.4.onnx"
 
 # 会话是懒加载的，加载一次 birefnet 要 8.7 秒，不能每帧重建。
 _SESSIONS = {}
+# 模型一共就三套（两个 modnet、rmbg、birefnet），留一点冗余即可。
+# 旧实现只增不删：每次 mtime 变化都新建一个 InferenceSession，反复更新
+# 模型会持续泄漏内存/显存。超过上限淘汰最早插入的会话。
+_SESSION_LIMIT = 6
 
 
 def _models_root():
@@ -160,7 +164,10 @@ def _session(path):
         raise RuntimeError(
             "没装 onnxruntime，抠图节点用不了。装法：在 ComfyUI 的 python 里 "
             "pip install onnxruntime（GPU 版是 onnxruntime-gpu）")
-    key = (path, os.path.getmtime(path))
+    # 缓存键含 mtime_ns + size：只看 mtime 时，模型被同时间戳的同大小文件
+    # 替换会继续用旧会话推理，结果错且不报错；与 LUT 缓存用同一口径。
+    stat = os.stat(path)
+    key = (path, stat.st_mtime_ns, stat.st_size)
     sess = _SESSIONS.get(key)
     if sess is None:
         providers = (["CUDAExecutionProvider", "CPUExecutionProvider"]
@@ -170,6 +177,11 @@ def _session(path):
             sess = ort.InferenceSession(path, providers=providers)
         except Exception:
             sess = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+        # dict 按插入序，popitem(last=False) 语义用 next(iter()) 实现，
+        # 淘汰最早建的会话；不主动 close 是因为 onnxruntime 的 session
+        # 依赖引用计数回收，这里移除引用即可。
+        if len(_SESSIONS) >= _SESSION_LIMIT:
+            _SESSIONS.pop(next(iter(_SESSIONS)))
         _SESSIONS[key] = sess
     return sess
 

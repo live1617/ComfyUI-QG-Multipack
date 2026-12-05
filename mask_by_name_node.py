@@ -398,6 +398,15 @@ class QGMaskByName(io.ComfyNode):
         if not sum(counts) and str(if_nothing) != "empty mask":
             raise RuntimeError(nothing_message(text))
         per_picture = [pick(found, str(several)) for found in split_by_frame(masks, counts)]
+        if not per_picture:
+            # 0 帧输入（上游把帧全过滤掉）是常态。此时 counts=[]，
+            # split_by_frame 返回 []，torch.stack([]) 会抛裸 RuntimeError
+            # 把整条队列炸掉。"empty mask" 本就表示容忍无匹配，这里按
+            # image 的 H/W 造 [0,H,W] 空遮罩直接返回：没有帧可精修/预览，
+            # 跳过后续 refine 与 preview， cut_out 对 0 帧本身是安全的。
+            h, w = int(image.shape[1]), int(image.shape[2])
+            empty = torch.zeros((0, h, w), dtype=torch.float32, device=image.device)
+            return {"ui": {}, "result": (empty, cut_out(image, empty), 0)}
         mask = torch.stack(per_picture).to(dtype=torch.float32)
         if (
             drop_small or fill_holes

@@ -254,7 +254,12 @@ class QGFaceRectify(io.ComfyNode):
 
         results = []
         for i in range(image.shape[0]):
-            tensor = image[i]
+            # 上游（BiRefNet Alpha / PortraitMatte）可能给 4 通道 RGBA，
+            # cv2.COLOR_RGB2BGR 只接受 3 通道：4 通道会抛 cv2.error，
+            # 被下面的 except 吞掉后整批静默直通（等于没矫正）。
+            # 先裁掉 alpha，与包内其他图像节点的 RGBA→RGB 归一保持一致；
+            # 兜底分支 append 的也是 3 通道，避免混批 np.stack 形状不一致。
+            tensor = image[i][..., :3]
             try:
                 frame = cv2.cvtColor(
                     (tensor.detach().cpu().numpy() * 255.0)

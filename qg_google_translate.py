@@ -195,31 +195,53 @@ def normalize_text(value):
     return str(value)
 
 
-def split_chunks(text, limit=_MAX_CHARS):
+def split_chunks(text, limit=_MAX_CHARS, with_separators=False):
     """把超长文本切成端点能接受的片段。
 
     优先按行边界切，多行提示词保持行形状；单行超长时先按句末标点断，
-    完全没有标点的行才硬切。片段用 "\\n" 重新拼回——正是切掉的分隔符，
-    所以一段就装得下的文本原样返回、一个字都不动。
+    完全没有标点的行才硬切。
+
+    ``with_separators=True`` 时返回 ``(chunks, seps)``：``seps[i]`` 是
+    ``chunks[i-1]`` 与 ``chunks[i]`` 之间的原始分隔符——跨行为 "\\n"，
+    同一行的切点为 ""。调用方据此把译文原样拼回。旧实现无论哪种切点
+    都用 "\\n" 连接，单行超长文本会在每个切点凭空多出一个换行。
+    默认只返回 chunks，保持原有调用方的返回协议不变。
     """
     if len(text) <= limit:
-        return [text]
+        return ([text], []) if with_separators else [text]
+
+    # 先展开成 (片段, 片段前的分隔符) 序列；行的第一个片段带 "\n"
+    # （首行除外），同一行内的后续切点带 ""。
+    units = []
+    for line_no, line in enumerate(text.split("\n")):
+        for piece_no, piece in enumerate(_split_line(line, limit)):
+            if line_no == 0 and piece_no == 0:
+                sep = ""
+            elif piece_no == 0:
+                sep = "\n"
+            else:
+                sep = ""
+            units.append((piece, sep))
 
     chunks = []
-    buffer = []
-    size = 0
-    for line in text.split("\n"):
-        for piece in _split_line(line, limit):
-            extra = len(piece) + (1 if buffer else 0)
-            if buffer and size + extra > limit:
-                chunks.append("\n".join(buffer))
-                buffer = []
-                size = 0
-                extra = len(piece)
-            buffer.append(piece)
-            size += extra
-    if buffer:
-        chunks.append("\n".join(buffer))
+    seps = []
+    cur = ""
+    for piece, sep in units:
+        if not cur:
+            cur = piece
+            continue
+        candidate = cur + sep + piece
+        if len(candidate) > limit:
+            chunks.append(cur)
+            seps.append(sep)  # 刚收尾的 chunk 与即将开始的 piece 之间
+            cur = piece
+        else:
+            cur = candidate
+    if cur:
+        chunks.append(cur)
+
+    if with_separators:
+        return chunks, seps
     return chunks
 
 
@@ -298,7 +320,7 @@ def translate(text, src=None, dest=None):
     dest = dest or "en"
     call = _key_translate if GOOGLE_TRANSLATION_API_KEY else _free_translate
 
-    chunks = split_chunks(text)
+    chunks, seps = split_chunks(text, with_separators=True)
     translated = []
     for index, chunk in enumerate(chunks, 1):
         try:
@@ -309,7 +331,12 @@ def translate(text, src=None, dest=None):
             print("[QG-Multipack] Google Translate failed%s (%s); passing original text through: %.80s"
                   % (where, type(exc).__name__, text))
             return text
-    return "\n".join(translated)
+    # 按切分时的原始分隔符拼回：跨行保留换行，同一行内的切点直接相接，
+    # 不让端点切分改变文本的行结构。
+    out = translated[0] if translated else ""
+    for index in range(1, len(translated)):
+        out += seps[index - 1] + translated[index]
+    return out
 
 
 # ---------------------------------------------------------------------------
