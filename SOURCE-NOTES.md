@@ -28,6 +28,8 @@
 | `QG_RemoveBackgroundV2` | ✅ 原创（参照规格） | 功能规格参考 LayerStyle「RmBgUltra V2」；粗分割复用本包 BiRefNet，trimap / ViTMatte 推理 / PyMatting / 引导滤波全部独立实现，未复制上游源码 | 0% |
 | `QG_IDCardSheet` | ⚠️ GPL 参考后重写 | Goohaitools「身份证自动扶正拼版」（GPL-3.0），三处核心算法已替换 | 未逐项统计（结构/命名沿用） |
 | `QG_Watermark` | ✅ 原创 | 斜向水印自实现 | 0% |
+| `QG_TextWatermark` | ✅ 原创（参照规格） | 参数口径与效果参考 HivisionIDPhotos 的「添加水印」节点（`AddWaterMarkNode`，Apache-2.0）；文字单元 / 隔行错位 / 整张旋转 / alpha 合成自行实现，未复制参考源码或其字体 | 0% |
+| `QG_LightImageSR` | ✅ 原创（参照规格） | 接口口径与效果目标参考 Kandinsky ImageSR 2.0；**未加载其 8.1GB 权重，未复制其 `_upstream` 运行时任何一行**。倍率换算 / creativity 混合 / RGBA / 缓存自行实现，推理只调用 ComfyUI 自带的 spandrel + tiled_scale API | 0% |
 | `QG_FaceAlign` | ✅ 原创（参照规格） | 功能规格参考 Goohaitools「孤海-面部对齐」（GPL-3.0）；几何与统计自写，人脸检测复用本包 `_face_helpers`（上游只支持 mediapipe），未复制上游源码 | 0% |
 | `QG_IDPhotoOutfit` | ✅ 原创（参照规格） | 功能规格参考 Goohaitools「孤海-证件照服装发型」（GPL-3.0）；扫描与提示词解析逻辑自写，**内置素材取自孤海公开素材库**（7 分类 200 张，见 THIRD-PARTY-NOTICES），前端界面形态与其一致，未复制上游代码 | 0%（代码）/ 素材 100% 同源 |
 | `QG_MarriageCloth` | ✅ 原创（参照规格） | 功能规格参考 Goohaitools「孤海-结婚登记照服装」（GPL-3.0）；扫描 / 缩放 / 路径清洗自写，**内置素材取自孤海公开素材库**（81 张，见 THIRD-PARTY-NOTICES），未复制上游代码 | 0%（代码）/ 素材 100% 同源 |
@@ -40,7 +42,7 @@
 | `QG_MaskToSeg` | ✅ 原创（参照规格） | 控件语义参考 Impact-Pack「MaskToSeg」；连通域提取/合并/填充 BBox/最小尺寸/填充轮廓/自造 QG_SEGS 全部自写，类型不与 Impact 互通，缺 cv2 有纯 numpy 回退，未复制上游源码 | 0% |
 | `QG_BEN3RemoveBackground` | ⚠️ **MIT 合并（用户自有插件）** | 用户自有插件 `ComfyUI-BEN3-V3` v1.0.0（2026-12-03，资料库 zip）；其运行时注明参考社区 ComfyUI-BEN3 / PramaLLC BEN3 | `ben3_runtime.py` 原样搬入（用户自有代码）；节点层从 V3 `io.ComfyNode` 改写为本包 V1 风格，非照抄社区节点层 |
 
-一句话概括：**31 个节点里 28 个自行实现或按 GPL 移植并声明，3 个按 MIT 移植或合并**（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植、`QG_BEN3RemoveBackground` 合并自用户自有 MIT 插件），且已在 `THIRD-PARTY-NOTICES.md` 里写明作者、上游地址、许可证全文，以及「保留了哪些函数、新写了哪些」的逐项拆分。两个带内置素材的节点（`QG_IDPhotoOutfit`、`QG_MarriageCloth`）另有一节说明素材来源：图与提示词取自 Goohaitools 公开素材库（GPL-3.0），原样复制未修改。
+一句话概括：**34 个节点里 30 个自行实现或按 GPL 移植并声明，4 个按 MIT 移植或合并**（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植、`QG_BEN3RemoveBackground` 合并自用户自有 MIT 插件、`QG_KandinskyImageSR` 为 MIT 上游生成的官方权重配套自写实现），且已在 `THIRD-PARTY-NOTICES.md` 里写明作者、上游地址、许可证全文，以及「保留了哪些函数、新写了哪些」的逐项拆分。两个带内置素材的节点（`QG_IDPhotoOutfit`、`QG_MarriageCloth`）另有一节说明素材来源：图与提示词取自 Goohaitools 公开素材库（GPL-3.0），原样复制未修改。
 
 几个容易误会的点：
 
@@ -71,3 +73,17 @@
 节点 key 改名意味着原插件工作流需要重连这两个节点；其余参数名、默认值与端口含义不变。
 本机没有 BEN3 权重，未做真图端到端验证；40 项 stub 测试覆盖了精度/颜色解析、
 NaN 与空批次、分块回调、节点层参数转发。
+
+## QG_KandinskyImageSR（2026-12-06）
+
+| 文件 | 来源与相似度说明 |
+| --- | --- |
+| `kandinsky_isr/transformer.py` | 独立编写，但**刻意逐 key 对齐**官方 `KandinskyImageSRBakedTransformer3DModel` 的 state_dict（757 张量，key 与形状逐项一致，见 `tests/kandinsky_official_keys.json` 基准与 `test_kandinsky_isr.py`）。这是加载官方 8.1 GB 权重的硬约束，不是复制实现：底层积木（Kandinsky5Attention / FeedForward / Modulation / OutLayer / RoPE3D / VisualEmbeddings、fractal_flatten/unflatten）均直接调用 diffusers 库公开类。类结构/参数名与官方一致属功能性契约。 |
+| `kandinsky_isr/pipeline.py` / `packed.py` / `quantization.py` / `runtime.py` / `tiling.py` / `image_processor.py` / `attention.py` / `cpu_compat.py` / `png.py` | 独立编写，实现同一功能语义（单步 flow 修正 + 边界窗分块拼接 + 单文件/目录权重读取 + GGUF/ConvRot/FP8 量化 + 设备生命周期 + 编译/注意力后端 + PNG 并行导出）。配置文件字段名、metadata key、timestep 校准表与量化张量布局必须与官方一致，否则权重不可加载。 |
+| `kandinsky_isr/LICENSE-UPSTREAM.txt` | 原样保留上游 `_upstream/LICENSE`（MIT，Copyright 2026 kandinskylab / gen-ai-team）。 |
+
+上游：`https://github.com/kandinskylab/kandinsky-image-sr`（commit 908daa1，v1.1.3）。上游代码为 MIT，允许改写与再分发，本包履行保留版权与许可声明的义务。
+
+🔴 与 `QG_LightImageSR` 的区别：后者是轻量判别式替代（不加载官方权重、Turing 卡可跑）；本节点是官方生成式管线的可加载实现，需 Ampere+ 显卡。两者并存，不互相替代。
+
+本机 GTX 1650（SM 7.5）与 portable 环境（diffusers 与 huggingface_hub 版本冲突）均无法做端到端真跑；验证止于 757-key 结构对齐、语法/导入与 20 项专项测试。

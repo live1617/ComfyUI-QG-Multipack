@@ -1,0 +1,361 @@
+# -*- coding: utf-8 -*-
+"""QG-Multipack 自写的 Kandinsky ImageSR 2.0 推理 pipeline。
+
+无文本条件的单步 flow pipeline：VAE 编码双三次放大的 LQ tile 得到 latent，
+DiT 预测流场后按 ``corrected = lq - timestep * prediction`` 修正，再由 VAE
+解码；多个 tile 用边界感知汉宁窗加权拼接。
+
+关键校准值（timestep 表）来自官方模型的公开配置口径，属于模型超参而非代码。
+上游版权（MIT）：Copyright (c) 2026 kandinskylab / gen-ai-team。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from dataclasses import dataclass
+from typing import Any, ClassVar
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from diffusers import DiffusionPipeline
+from diffusers.utils import BaseOutput
+from PIL import Image
+
+from .transformer import KandinskyImageSRBakedTransformer3DModel
+from .image_processor import image_to_tensor, tensor_to_pil
+from .tiling import boundary_aware_window, pad_to_min_tile, tile_positions
+
+# 早期 x1 权重在预设重校准前记录的默认值，保留以兼容老 checkpoint。
+LEGACY_X1_CREATIVITY_TIMESTEPS = (0.005, 0.01, 0.015, 0.02, 0.025, 0.035, 0.05, 0.07, 0.10)
+CREATIVITY_TIMESTEPS = {
+    1: (0.005, 0.015, 0.025, 0.035, 0.05, 0.07, 0.086, 0.10, 0.118),
+    2: (0.07, 0.086, 0.118, 0.134, 0.15, 0.18, 0.21, 0.27, 0.30),
+    4: (0.17, 0.1885, 0.207, 0.2255, 0.244, 0.278, 0.312, 0.346, 0.38),
+}
+DEFAULT_TIMESTEPS = {factor: values[4] for factor, values in CREATIVITY_TIMESTEPS.items()}
+
+
+@dataclass
+class KandinskyImageSROutput(BaseOutput):
+    """单张超分结果。"""
+
+    images: list[Image.Image] | np.ndarray | torch.Tensor
+
+
+def _chunks(items: list[tuple[int, int]], size: int) -> Iterator[list[tuple[int, int]]]:
+    for start in range(0, len(items), size):
+        yield items[start : start + size]
+
+
+class KandinskyImageSRPipeline(DiffusionPipeline):
+    """Kandinsky ImageSR 2.0 的分块单步生成式超分管线。"""
+
+    model_cpu_offload_seq = "transformer->vae"
+    _optional_components: ClassVar[list[str]] = []
+    _exclude_from_cpu_offload: ClassVar[list[str]] = []
+
+    def __init__(
+        self,
+        transformer: torch.nn.Module,
+        vae: torch.nn.Module,
+        upscale_factors: tuple[int, ...] | list[int] = (1, 2, 4),
+        one_step_t_by_factor: dict[str, float] | None = None,
+        tile_size: int = 1024,
+        overlap: float = 0.25,
+        text_sequence_length: int = 4,
+        scale_factor: tuple[float, float, float] | list[float] = (1.0, 1.0, 1.0),
+    ) -> None:
+        super().__init__()
+        self.register_modules(transformer=transformer, vae=vae)
+        factors = tuple(int(value) for value in upscale_factors)
+        timesteps = one_step_t_by_factor or DEFAULT_TIMESTEPS
+        timestep_config = {str(key): float(value) for key, value in timesteps.items()}
+        if 1 in factors:
+            timestep_config.setdefault("1", DEFAULT_TIMESTEPS[1])
+        self.register_to_config(
+            upscale_factors=list(factors),
+            one_step_t_by_factor=timestep_config,
+            tile_size=int(tile_size),
+            overlap=float(overlap),
+            text_sequence_length=int(text_sequence_length),
+            scale_factor=list(scale_factor),
+        )
+
+    @property
+    def upscale_factors(self) -> tuple[int, ...]:
+        return tuple(int(value) for value in self.config.upscale_factors)
+
+    def default_timestep(self, upscale_factor: int) -> float:
+        try:
+            return float(self.config.one_step_t_by_factor[str(upscale_factor)])
+        except KeyError as error:
+            raise ValueError(f"x{upscale_factor} 没有配置默认 timestep") from error
+
+    # ---- 编译/注意力钩子（供 runtime 调用；本机缺少 triton/flash-attn 时不启用） ----
+    @staticmethod
+    def _compile_component(component: torch.nn.Module, autotune: bool) -> None:
+        if autotune:
+            component.forward = torch.compile(component.forward, dynamic=False, mode="max-autotune-no-cudagraphs")
+        else:
+            component.forward = torch.compile(component.forward, dynamic=False, options={"triton.cudagraphs": False})
+
+    def compile_vae_decoder(self, *, autotune: bool = False) -> None:
+        self._compile_component(self.vae.decoder, autotune)
+
+    def compile_vae_encoder(self, *, autotune: bool = False) -> None:
+        self._compile_component(self.vae.encoder, autotune)
+
+    def compile_transformer_blocks(self) -> None:
+        self.transformer.compile_repeated_blocks(fullgraph=True, dynamic=False, options={"triton.cudagraphs": False})
+
+    def _resolve_timestep(self, upscale_factor: int, one_step_t: float | None, creativity: int | None) -> float:
+        if one_step_t is not None and creativity is not None:
+            raise ValueError("one_step_t 与 creativity 互斥")
+        if creativity is not None:
+            if type(creativity) is not int or not 0 <= creativity <= 8:
+                raise ValueError(f"creativity 必须是 0~8 的整数，得到 {creativity!r}")
+            values = CREATIVITY_TIMESTEPS.get(upscale_factor)
+            if values is None:
+                raise ValueError("creativity 预设仅支持 x1/x2/x4")
+            if upscale_factor == 1 and self.config.one_step_t_by_factor.get("1") == LEGACY_X1_CREATIVITY_TIMESTEPS[4]:
+                values = LEGACY_X1_CREATIVITY_TIMESTEPS
+            timestep = values[creativity]
+        else:
+            timestep = self.default_timestep(upscale_factor) if one_step_t is None else float(one_step_t)
+        if not 0.0 < timestep < 1.0:
+            raise ValueError(f"one_step_t 必须落在 (0,1)，得到 {timestep}")
+        baked = getattr(self.transformer.config, "baked_timesteps", None)
+        if baked is not None and not any(abs(timestep - float(value)) <= 1e-6 for value in baked):
+            raise ValueError(f"one_step_t={timestep} 不在该烘焙模型内；可用值：{[float(v) for v in baked]}")
+        return timestep
+
+    def _model_dtype(self) -> torch.dtype:
+        # time/modulation 参数有意保留 FP32，第一个参数不具代表性。
+        visual = getattr(self.transformer, "visual_embeddings", self.transformer)
+        return next(visual.parameters()).dtype
+
+    def _vae_dtype(self) -> torch.dtype:
+        return next(self.vae.parameters()).dtype
+
+    def _autocast(self, device: torch.device, dtype: torch.dtype) -> Any:
+        if device.type == "cpu" and dtype == torch.bfloat16:
+            return torch.autocast(device_type="cpu", dtype=dtype)
+        if device.type in ("cuda", "mps") and dtype in (torch.float16, torch.bfloat16):
+            return torch.autocast(device_type=device.type, dtype=dtype)
+        return nullcontext()
+
+    def _encode(self, pixels: torch.Tensor, device: torch.device) -> torch.Tensor:
+        vae_input = (pixels * 2.0 - 1.0).to(device=device, dtype=self._vae_dtype())
+        encoded = self.vae.encode(vae_input)
+        dist = encoded.latent_dist if hasattr(encoded, "latent_dist") else encoded[0]
+        return dist.mode().float() * float(self.vae.config.scaling_factor)
+
+    def _decode(self, latents: torch.Tensor) -> torch.Tensor:
+        scaled = (latents / float(self.vae.config.scaling_factor)).to(dtype=self._vae_dtype())
+        with self._autocast(latents.device, self._vae_dtype()):
+            decoded = self.vae.decode(scaled)
+        if hasattr(decoded, "sample"):
+            decoded = decoded.sample
+        elif isinstance(decoded, tuple):
+            decoded = decoded[0]
+        return (decoded.float().clamp(-1.0, 1.0) + 1.0) * 0.5
+
+    def _infer_tiles(
+        self,
+        pixels: torch.Tensor,
+        timestep: float,
+        device: torch.device,
+        timestep_index: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        lq = self._encode(pixels, device)
+        batch, _, height, width = lq.shape
+        latent = lq.permute(0, 2, 3, 1).unsqueeze(1)
+        use_visual_cond = bool(getattr(self.transformer.config, "visual_cond", False))
+        if use_visual_cond:
+            mask = torch.ones(batch, 1, height, width, 1, device=device, dtype=latent.dtype)
+            hidden_states = torch.cat([latent, latent, mask], dim=-1)
+        else:
+            hidden_states = latent
+
+        model_dtype = self._model_dtype()
+        baked = getattr(self.transformer.config, "baked_timesteps", None) is not None
+        text_length = int(self.config.text_sequence_length)
+        if baked:
+            text = pooled = text_rope_pos = None
+        else:
+            text_dim = int(getattr(self.transformer.config, "in_text_dim", 3584))
+            pooled_dim = int(getattr(self.transformer.config, "in_text_dim2", 768))
+            text = torch.zeros(batch, text_length, text_dim, device=device, dtype=model_dtype)
+            pooled = torch.zeros(batch, pooled_dim, device=device, dtype=model_dtype)
+            text_rope_pos = torch.arange(text_length, device=device)
+        patch_t, patch_h, patch_w = (int(v) for v in self.transformer.config.patch_size)
+        visual_rope_pos = (
+            torch.arange(1 // patch_t, device=device),
+            torch.arange(height // patch_h, device=device),
+            torch.arange(width // patch_w, device=device),
+        )
+        model_t = torch.full((batch,), timestep * 1000.0, device=device, dtype=torch.float32)
+        baked_args = {} if timestep_index is None else {"baked_timestep_indices": timestep_index.expand(batch)}
+        with self._autocast(device, model_dtype):
+            prediction = self.transformer(
+                hidden_states=hidden_states.to(dtype=model_dtype),
+                encoder_hidden_states=text,
+                timestep=model_t,
+                pooled_projections=pooled,
+                visual_rope_pos=visual_rope_pos,
+                text_rope_pos=text_rope_pos,
+                scale_factor=tuple(float(v) for v in self.config.scale_factor),
+                return_dict=False,
+                **baked_args,
+            )
+        if isinstance(prediction, tuple):
+            prediction = prediction[0]
+        elif hasattr(prediction, "sample"):
+            prediction = prediction.sample
+        prediction = prediction.squeeze(1).permute(0, 3, 1, 2).float()
+        return self._decode(lq - timestep * prediction)
+
+    def _tile_predictions(
+        self,
+        chunks: Iterator[list[tuple[int, int]]],
+        prepare: Callable[[list[tuple[int, int]]], torch.Tensor],
+        timestep: float,
+        device: torch.device,
+        timestep_index: torch.Tensor | None,
+        secondary_pipeline: KandinskyImageSRPipeline | None,
+    ) -> Iterator[tuple[list[tuple[int, int]], torch.Tensor]]:
+        if secondary_pipeline is None:
+            for chunk in chunks:
+                yield chunk, self._infer_tiles(prepare(chunk), timestep, device, timestep_index)
+            return
+
+        secondary_device = secondary_pipeline._execution_device
+        secondary_index = timestep_index.to(secondary_device) if timestep_index is not None else None
+        inference_mode = torch.is_inference_mode_enabled()
+
+        def predict_secondary(chunk: list[tuple[int, int]]) -> torch.Tensor:
+            with torch.cuda.device(secondary_device), torch.inference_mode(inference_mode), torch.no_grad():
+                result = secondary_pipeline._infer_tiles(prepare(chunk), timestep, secondary_device, secondary_index)
+                return result.to(device)
+
+        # 先用真实 tile 预热两张卡，避免首次 FX tracing 与编译相互干扰。
+        first = next(chunks, None)
+        if first is None:
+            return
+        yield first, self._infer_tiles(prepare(first), timestep, device, timestep_index)
+        second = next(chunks, None)
+        if second is None:
+            return
+        yield second, predict_secondary(second)
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            for chunk in chunks:
+                secondary_chunk = next(chunks, None)
+                secondary_result = (
+                    executor.submit(predict_secondary, secondary_chunk) if secondary_chunk is not None else None
+                )
+                yield chunk, self._infer_tiles(prepare(chunk), timestep, device, timestep_index)
+                if secondary_result is not None:
+                    yield secondary_chunk, secondary_result.result()
+
+    @torch.no_grad()
+    def __call__(
+        self,
+        image: Image.Image | np.ndarray | torch.Tensor | str,
+        *,
+        upscale_factor: int = 4,
+        one_step_t: float | None = None,
+        creativity: int | None = None,
+        tile_size: int | None = None,
+        overlap: float | None = None,
+        tile_batch_size: int = 1,
+        secondary_pipeline: KandinskyImageSRPipeline | None = None,
+        output_type: str = "pil",
+        return_dict: bool = True,
+    ) -> KandinskyImageSROutput | tuple[Any]:
+        upscale_factor = int(upscale_factor)
+        if upscale_factor not in self.upscale_factors:
+            raise ValueError(f"该模型支持 upscale_factor {self.upscale_factors}，得到 {upscale_factor}")
+        if tile_batch_size < 1:
+            raise ValueError("tile_batch_size 至少为 1")
+        if secondary_pipeline is not None and tile_batch_size != 1:
+            raise ValueError("双卡分块并行要求 tile_batch_size=1")
+        if tile_batch_size != 1 and getattr(self.transformer.config, "baked_visual_modulation", False):
+            raise ValueError("烘 modulation 权重要求 tile_batch_size=1")
+        tile_size = int(tile_size or self.config.tile_size)
+        overlap = float(self.config.overlap if overlap is None else overlap)
+        if tile_size <= 0 or tile_size % upscale_factor:
+            raise ValueError("tile_size 必须为正且能被 upscale_factor 整除")
+        baked_latent_size = getattr(self.transformer.config, "baked_latent_size", None)
+        if baked_latent_size is not None and tile_size != int(baked_latent_size) * 8:
+            raise ValueError(f"该烘焙模型要求 tile_size={int(baked_latent_size) * 8}，得到 {tile_size}")
+        if not 0.0 <= overlap < 1.0:
+            raise ValueError("overlap 必须落在 [0,1)")
+        timestep = self._resolve_timestep(upscale_factor, one_step_t, creativity)
+
+        input_tensor = image_to_tensor(image)
+        lq_tile = tile_size // upscale_factor
+        stride = max(1, int(lq_tile * (1.0 - overlap)))
+        padded, original_h, original_w = pad_to_min_tile(input_tensor, lq_tile)
+        tops = tile_positions(padded.shape[-2], lq_tile, stride)
+        lefts = tile_positions(padded.shape[-1], lq_tile, stride)
+        cells = [(row, col) for row in range(len(tops)) for col in range(len(lefts))]
+        device = self._execution_device
+        if secondary_pipeline is not None:
+            secondary_device = secondary_pipeline._execution_device
+            if device.type != "cuda" or secondary_device.type != "cuda" or device == secondary_device:
+                raise ValueError("双卡分块并行要求两张不同的 CUDA 卡")
+        timestep_index = None
+        if isinstance(self.transformer, KandinskyImageSRBakedTransformer3DModel):
+            model_t = torch.tensor([timestep * 1000.0], dtype=torch.float32, device="cpu")
+            timestep_index = self.transformer._timestep_indices(model_t).to(device)
+        output_h, output_w = padded.shape[-2] * upscale_factor, padded.shape[-1] * upscale_factor
+        accumulator = torch.zeros(1, 3, output_h, output_w, device=device)
+        weights = torch.zeros(1, 1, output_h, output_w, device=device)
+
+        def prepare_tiles(chunk: list[tuple[int, int]]) -> torch.Tensor:
+            tiles = []
+            for row, col in chunk:
+                top, left = tops[row], lefts[col]
+                tile = padded[:, :, top : top + lq_tile, left : left + lq_tile]
+                if upscale_factor != 1:
+                    tile = F.interpolate(tile, size=(tile_size, tile_size), mode="bicubic", align_corners=False)
+                tiles.append(tile)
+            return torch.cat(tiles).clamp(0.0, 1.0)
+
+        for chunk, predictions in self._tile_predictions(
+            _chunks(cells, tile_batch_size), prepare_tiles, timestep, device, timestep_index, secondary_pipeline
+        ):
+            for index, (row, col) in enumerate(chunk):
+                window = boundary_aware_window(
+                    tile_size,
+                    tile_size,
+                    top=row == 0,
+                    bottom=row == len(tops) - 1,
+                    left=col == 0,
+                    right=col == len(lefts) - 1,
+                    device=device,
+                )[None, None]
+                top_hr, left_hr = tops[row] * upscale_factor, lefts[col] * upscale_factor
+                accumulator[:, :, top_hr : top_hr + tile_size, left_hr : left_hr + tile_size] += (
+                    predictions[index : index + 1] * window
+                )
+                weights[:, :, top_hr : top_hr + tile_size, left_hr : left_hr + tile_size] += window
+
+        tensor = (accumulator / weights.clamp_min(1e-6))[
+            :, :, : original_h * upscale_factor, : original_w * upscale_factor
+        ].cpu()
+        if output_type == "pil":
+            output: Any = [tensor_to_pil(tensor)]
+        elif output_type == "np":
+            output = tensor.permute(0, 2, 3, 1).numpy()
+        elif output_type == "pt":
+            output = tensor
+        else:
+            raise ValueError("output_type 必须是 pil/np/pt")
+        if not return_dict:
+            return (output,)
+        return KandinskyImageSROutput(images=output)

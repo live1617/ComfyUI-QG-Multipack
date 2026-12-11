@@ -465,6 +465,15 @@ source code is bundled** with this pack. Two of its official release ONNX weight
 - License: Apache-2.0
 - This entry records a *functional/spec reference*, not copied code.
 
+`QG_TextWatermark` (`text_watermark_node.py`) follows the same upstream's
+"Add Watermark" node spec: the seven inputs (`image`, `text`, `text_color`,
+`text_size`, `text_opacity`, `text_angle`, `text_space`), their ranges and the
+tiled-then-rotated text-watermark effect. The implementation in this pack is
+written independently: it uses this pack's bundled OFL font instead of the
+upstream's bundled font, adds RGBA/empty-batch handling, and **copies neither
+the upstream source nor its font files**. Measured by this pack's line-similarity
+rule, zero contiguous blocks are shared with the reference implementation.
+
 ## MODNet / HivisionIDPhotos ONNX weights (bundled, Apache-2.0)
 
 Two matting weights are redistributed **unmodified** with this pack at
@@ -549,3 +558,26 @@ merge: `torch.nan_to_num` on masks and outputs, and an empty-batch short circuit
 The node layer was rewritten from ComfyUI V3 `io.ComfyNode` to this pack's V1
 style and its IDs were prefixed with `QG_`, so it is not a verbatim copy of the
 user's `nodes.py`. Full MIT text: `LICENSE-BEN3-MIT.txt`.
+
+## Kandinsky ImageSR 2.0 (QG_KandinskyImageSR)
+
+The node `QG_KandinskyImageSR` is designed to load the official Kandinsky
+ImageSR 2.0 checkpoints. Its backend in `kandinsky_isr/` was written
+independently for this pack, but deliberately reproduces the official
+`KandinskyImageSRBakedTransformer3DModel` state-dict layout (757 tensors, key
+names and shapes verified item-by-item) so the official weights load
+unchanged. Lower-level building blocks are imported from the public
+`diffusers.models.transformers.transformer_kandinsky` API, not copied.
+
+The upstream project is `https://github.com/kandinskylab/kandinsky-image-sr`
+(commit 908daa1, version 1.1.3) and is distributed under the MIT License:
+
+    Copyright (c) 2026 kandinskylab
+    Copyright (c) 2026 gen-ai-team
+
+The full upstream license text is reproduced verbatim in
+`kandinsky_isr/LICENSE-UPSTREAM.txt`. Calibration tables (creativity
+timesteps), the model config field names and the quantization tensor layouts
+are functional constants required for checkpoint compatibility. The 8.1 GB
+model weights are NOT bundled and must be obtained by the user under their
+own license terms.

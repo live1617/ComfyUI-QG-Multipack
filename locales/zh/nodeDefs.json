@@ -1182,6 +1182,46 @@
       }
     }
   },
+  "QG_TextWatermark": {
+    "display_name": "QG 添加水印",
+    "description": "截图里「添加水印」的等价节点：文字平铺到正方画布，整张旋转后居中盖到底图上。参数口径对齐 HivisionIDPhotos 添加水印节点，代码独立实现，字体用本包随包 OFL 中文字体。",
+    "inputs": {
+      "image": {
+        "name": "输入图像",
+        "tooltip": "要盖水印的图，批量逐帧处理；RGBA 按白底合成。"
+      },
+      "text": {
+        "name": "水印文字",
+        "tooltip": "写什么就重复铺什么，支持多行。"
+      },
+      "text_color": {
+        "name": "文本颜色",
+        "tooltip": "支持 #RRGGBB、#RGB、gray、r,g,b。"
+      },
+      "text_size": {
+        "name": "文本大小",
+        "tooltip": "字号，像素；范围 10~100。"
+      },
+      "text_opacity": {
+        "name": "文本不透明度",
+        "tooltip": "0 完全透明，1 完全不透明。"
+      },
+      "text_angle": {
+        "name": "文本角度",
+        "tooltip": "整张水印网的旋转角度，0~360 度。"
+      },
+      "text_space": {
+        "name": "文本间距",
+        "tooltip": "相邻水印单元之间的空白，像素；范围 10~200。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "图像",
+        "tooltip": "盖好水印的图，尺寸与原图一致。"
+      }
+    }
+  },
   "QG_FaceAlign": {
     "display_name": "QG 面部对齐",
     "description": "把目标图的人脸对齐到参考图：按人脸面积比缩放整图、按眼线角差旋转（可关），目标脸中心对齐参考脸中心后裁回参考图尺寸；不接参考图时只把目标图绕图中心摆平。多张脸取离图中心最近的一张；填充模式决定旋转/扩画布的空白底色（自定义颜色或按四边像素自适应的边框颜色）。没检出人脸时原样返回目标图。人脸检测复用本包 _face_helpers：mediapipe 优先，模型缺失自动按需下载 face_landmarker.task，缺 mediapipe 回退 OpenCV Haar。来源为参照 Goohaitools「孤海-面部对齐」规格的独立实现（GPL-3.0，未复制上游源码）。",
@@ -1866,6 +1906,115 @@
       "1": {
         "name": "遮罩",
         "tooltip": "alpha 单通道遮罩 [B,H,W]，白=前景。"
+      }
+    }
+  },
+  "QG_LightImageSR": {
+    "display_name": "QG 轻量超分",
+    "description": "Kandinsky ImageSR 2.0 的轻量等价替代：用现成超分模型做 x1 原尺寸增强与 x2/x4 放大，不需要 8.1GB 生成式模型。",
+    "inputs": {
+      "image": {
+        "name": "图像",
+        "tooltip": "待处理的图像批次。"
+      },
+      "model": {
+        "name": "超分模型",
+        "tooltip": "upscale_models 下的 ESRGAN / RealESRGAN / OmniSR 等模型。"
+      },
+      "upscale_factor": {
+        "name": "放大倍率",
+        "tooltip": "x1 原尺寸增强，x2/x4 放大。",
+        "options": {
+          "x4": "x4 放大",
+          "x2": "x2 放大",
+          "x1": "x1 原尺寸增强"
+        }
+      },
+      "creativity": {
+        "name": "细节强度",
+        "tooltip": "0 纯插值最保真，8 纯模型细节最强，默认 4 均衡。"
+      },
+      "memory_mode": {
+        "name": "显存模式",
+        "tooltip": "low_vram 用小分块并及时释放显存；full_gpu 用大分块。",
+        "options": {
+          "low_vram": "低显存",
+          "full_gpu": "全显存"
+        }
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "图像",
+        "tooltip": "增强或放大后的图像，尺寸按倍率变化。"
+      }
+    }
+  },
+  "QG_KandinskyImageSR": {
+    "display_name": "QG Kandinsky 超分",
+    "description": "官方 Kandinsky ImageSR 2.0 生成式超分：x1 原尺寸增强 / x2 / x4 放大，支持官方量化权重；需 Ampere 及以上显卡。",
+    "inputs": {
+      "image": {
+        "name": "图像",
+        "tooltip": "待处理的图像批次。"
+      },
+      "model": {
+        "name": "超分模型",
+        "tooltip": "diffusion_models 下的官方 ImageSR bundle 目录或 8.1GB 单文件权重。"
+      },
+      "upscale_factor": {
+        "name": "放大倍率",
+        "tooltip": "x1 原尺寸增强，x2/x4 放大。",
+        "options": {
+          "x4": "x4 放大",
+          "x2": "x2 放大",
+          "x1": "x1 原尺寸增强"
+        }
+      },
+      "creativity": {
+        "name": "细节强度",
+        "tooltip": "官方校准档位 0~8，4 为默认值；越大细节越强。"
+      },
+      "memory_mode": {
+        "name": "显存模式",
+        "tooltip": "low_vram 逐 block 换入换出；full_gpu 常驻显存。",
+        "options": {
+          "low_vram": "低显存",
+          "full_gpu": "全显存"
+        }
+      },
+      "transformer_weights": {
+        "name": "量化权重",
+        "tooltip": "可选：官方 GGUF / ConvRot / TorchAO FP8 transformer。",
+        "options": {
+          "none": "不使用量化"
+        }
+      },
+      "compile_mode": {
+        "name": "编译模式",
+        "tooltip": "可选 Inductor 编译；DiT 编译要求 full_gpu。"
+      },
+      "attention": {
+        "name": "注意力后端",
+        "tooltip": "native 用 PyTorch SDPA；flash 需安装 flash-attn。",
+        "options": {
+          "native": "原生 SDPA",
+          "auto": "自动",
+          "flash": "FlashAttention-2"
+        }
+      },
+      "secondary_device": {
+        "name": "第二张卡",
+        "tooltip": "可选第二张 CUDA 卡并行分块；要求 full_gpu。",
+        "options": {
+          "none": "不使用"
+        }
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "图像",
+        "tooltip": "生成式超分后的图像，尺寸按倍率变化。"
       }
     }
   }

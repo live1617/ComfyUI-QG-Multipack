@@ -489,6 +489,30 @@
       "image": "图像"
     }
   },
+  "QG_TextWatermark": {
+    "title": "QG 添加水印",
+    "description": "截图里「添加水印」的等价节点：文字平铺到正方画布，整张旋转后居中盖到底图上。参数口径对齐 HivisionIDPhotos 添加水印节点，代码独立实现，字体用本包随包 OFL 中文字体。",
+    "inputs": {
+      "image": "输入图像",
+      "text": "水印文字",
+      "text_color": "文本颜色",
+      "text_size": "文本大小",
+      "text_opacity": "文本不透明度",
+      "text_angle": "文本角度",
+      "text_space": "文本间距"
+    },
+    "widgets": {
+      "text": "水印文字",
+      "text_color": "文本颜色",
+      "text_size": "文本大小",
+      "text_opacity": "文本不透明度",
+      "text_angle": "文本角度",
+      "text_space": "文本间距"
+    },
+    "outputs": {
+      "image": "图像"
+    }
+  },
   "QG_FaceAlign": {
     "title": "QG 面部对齐",
     "description": "把目标图的人脸对齐到参考图：按人脸面积比缩放整图、按眼线角差旋转（可关），目标脸中心对齐参考脸中心后裁回参考图尺寸；不接参考图时只把目标图绕图中心摆平。多张脸取离图中心最近的一张；填充模式决定旋转/扩画布的空白底色（自定义颜色或按四边像素自适应的边框颜色）。没检出人脸时原样返回目标图。人脸检测复用本包 _face_helpers：mediapipe 优先，模型缺失自动按需下载 face_landmarker.task，缺 mediapipe 回退 OpenCV Haar。来源为参照 Goohaitools「孤海-面部对齐」规格的独立实现（GPL-3.0，未复制上游源码）。",
@@ -861,6 +885,56 @@
     "outputs": {
       "image": "图像",
       "mask": "遮罩"
+    }
+  },
+  "QG_LightImageSR": {
+    "title": "QG 轻量超分",
+    "description": "Kandinsky ImageSR 2.0 的轻量等价替代：x1 原尺寸增强与 x2/x4 放大，底层用本机的判别式超分模型。",
+    "inputs": {
+      "image": "图像",
+      "model": "超分模型",
+      "upscale_factor": "放大倍率",
+      "creativity": "细节强度",
+      "memory_mode": "显存模式"
+    },
+    "widgets": {
+      "image": "图像",
+      "model": "超分模型",
+      "upscale_factor": "放大倍率",
+      "creativity": "细节强度",
+      "memory_mode": "显存模式"
+    },
+    "outputs": {
+      "image": "图像"
+    }
+  },
+  "QG_KandinskyImageSR": {
+    "title": "QG Kandinsky 超分",
+    "description": "官方 Kandinsky ImageSR 2.0 生成式超分：x1/x2/x4，支持官方量化权重；需 Ampere 及以上显卡。",
+    "inputs": {
+      "image": "图像",
+      "model": "超分模型",
+      "upscale_factor": "放大倍率",
+      "creativity": "细节强度",
+      "memory_mode": "显存模式",
+      "transformer_weights": "量化权重",
+      "compile_mode": "编译模式",
+      "attention": "注意力后端",
+      "secondary_device": "第二张卡"
+    },
+    "widgets": {
+      "image": "图像",
+      "model": "超分模型",
+      "upscale_factor": "放大倍率",
+      "creativity": "细节强度",
+      "memory_mode": "显存模式",
+      "transformer_weights": "量化权重",
+      "compile_mode": "编译模式",
+      "attention": "注意力后端",
+      "secondary_device": "第二张卡"
+    },
+    "outputs": {
+      "image": "图像"
     }
   }
 }

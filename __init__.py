@@ -33,6 +33,15 @@
 #   · 后端：身份证拼版节点（id_card_sheet_node.py，注册 key QG_IDCardSheet，
 #           找四角扶正/铺到纸上；参考 Goohaitools 重写）
 #   · 后端：斜向水印节点（watermark_node.py，注册 key QG_Watermark，斜向平铺文字水印）
+#   · 后端：截图等价水印节点（text_watermark_node.py，注册 key QG_TextWatermark，
+#           文字平铺后旋转整张画布；参数口径对齐 HivisionIDPhotos 添加水印）
+#   · 后端：轻量超分节点（light_imagesr_node.py，注册 key QG_LightImageSR，
+#           Kandinsky ImageSR 2.0 的轻量等价替代：x1 原尺寸增强 / x2 / x4 放大，
+#           底层用 ComfyUI 自带 spandrel + tiled_scale，不依赖 8.1GB 生成式模型）
+#   · 后端：官方 Kandinsky 超分节点（kandinsky_isr_node.py + kandinsky_isr/ 子包，
+#           注册 key QG_KandinskyImageSR，自写架构逐 key 对齐官方 757 张量，
+#           可加载官方 8.1GB DiT+FLUX VAE 权重及 GGUF/ConvRot/FP8 量化；
+#           需 Ampere 及以上显卡，依赖缺失时只少这一个节点）
 #   · 后端：面部对齐节点（face_align_node.py，注册 key QG_FaceAlign，
 #           目标图人脸按参考图缩放旋转对齐，无参考图时仅摆平角度）
 #   · 后端：证件照服装发型节点（qg_id_photo_outfit.py，注册 key QG_IDPhotoOutfit，
@@ -49,7 +58,7 @@
 
 # 版本号单一真源是插件根目录的 VERSION 文件；每次改完节点用工作区的
 # 打包备份.py --bump patch|minor|major 递增，并同步打包到 D:\插件开发。
-__version__ = "2.28.0"
+__version__ = "2.29.0"
 
 import asyncio
 import time
@@ -212,6 +221,8 @@ for _pk_mod, _pk_label in (
     ("photo_sheet_node", "照片排版"),
     ("id_card_sheet_node", "身份证拼版"),
     ("watermark_node", "斜向水印"),
+    ("text_watermark_node", "添加水印"),
+    ("light_imagesr_node", "轻量超分"),
 ):
     try:
         _m = _import_module("." + _pk_mod, __package__ or __name__)
@@ -411,6 +422,20 @@ except Exception:
 
     traceback.print_exc()
     print("[QG-Multipack] QG BEN3 抠图导入失败（上面的 traceback 是原因），"
+          "其余节点不受影响。")
+
+# 官方 Kandinsky ImageSR 2.0 超分：重依赖（diffusers Kandinsky5 类 +
+# accelerate + safetensors），缺依赖或版本不匹配时只少这一个节点。
+try:
+    from . import kandinsky_isr_node as _kisr
+
+    NODE_CLASS_MAPPINGS.update(_kisr.NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(_kisr.NODE_DISPLAY_NAME_MAPPINGS)
+except Exception:
+    import traceback
+
+    traceback.print_exc()
+    print("[QG-Multipack] QG Kandinsky 超分导入失败（上面的 traceback 是原因），"
           "其余节点不受影响。")
 
 WEB_DIRECTORY = "./web"

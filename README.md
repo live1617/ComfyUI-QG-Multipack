@@ -1,6 +1,6 @@
 # QG 工具（ComfyUI-QG-Multipack）
 
-> 当前版本：**v2.28.0** ｜ 版本号真源在插件根目录 `VERSION` 文件；每次修改节点后递增版本号，并打包备份到 `D:\插件开发\ComfyUI-QG-Multipack-vX.Y.Z.zip`。
+> 当前版本：**v2.29.0** ｜ 版本号真源在插件根目录 `VERSION` 文件；每次修改节点后递增版本号，并打包备份到 `D:\插件开发\ComfyUI-QG-Multipack-vX.Y.Z.zip`。
 
 ComfyUI 自定义节点包，界面里的品牌名是「QG 工具」，节点都收在 **添加节点 → QG 工具** 分类下。
 
@@ -29,6 +29,9 @@ ComfyUI 自定义节点包，界面里的品牌名是「QG 工具」，节点都
 | `QG_RemoveBackgroundV2` | QG 移除背景 V2 · 细节精修 | 本包 BiRefNet 粗分割 + 五种边缘精修（VITMatte / VITMatte(local) / base / PyMatting / GuidedFilter），腐蚀膨胀控制 trimap、黑白点拉伸 alpha，输出透明 RGBA 与遮罩 | `IMAGE` / `MASK` |
 | `QG_IDCardSheet` | QG 身份证拼版 | 拍歪的卡片找四角扶正、加圆角投影、按厘米铺到纸上 | `IMAGE` |
 | `QG_Watermark` | QG 斜向水印 | 斜向平铺文字水印（默认用随包 OFL 中文字体，中文不再成方框） | `IMAGE` |
+| `QG_TextWatermark` | QG 添加水印 | 截图等价节点：文字平铺后旋转整张画布，参数口径对齐 HivisionIDPhotos 添加水印 | `IMAGE` |
+| `QG_LightImageSR` | QG 轻量超分 | Kandinsky ImageSR 2.0 的轻量等价替代：x1 原尺寸增强 / x2 / x4 放大，用现成小模型，不需要 8.1GB 生成式权重 | `IMAGE` |
+| `QG_KandinskyImageSR` | QG Kandinsky 超分 | 官方 Kandinsky ImageSR 2.0 生成式超分（自写架构逐 key 对齐官方权重）：x1/x2/x4，支持官方 GGUF/ConvRot/FP8 量化；需 Ampere+ 显卡与 8.1GB 权重 | `IMAGE` |
 | `QG_FaceAlign` | QG 面部对齐 | 目标图人脸按参考图缩放/旋转对齐后裁回参考尺寸；无参考图时仅摆平角度 | `图像` |
 | `QG_IDPhotoOutfit` | QG 证件照服装发型 | 面板网格选服装/发型模板出提示词（内置 7 分类 200 张，可自行补图） | `提示词` |
 | `QG_MarriageCloth` | QG 结婚登记照服装 | 面板画廊选服装参考图，出一张 IMAGE 给图生图（内置 81 张，序号 0 = 纯色底） | `image` |
@@ -59,7 +62,7 @@ ComfyUI 自定义节点包，界面里的品牌名是「QG 工具」，节点都
 
 下面按一条典型工作流的**数据流顺序**排：图进画布 → 矫正朝向 → 对齐分辨率 → 抠图 / 反推 → 优化 / 翻译提示词 → 采样；末尾是谷歌翻译。
 
-本节覆盖全部 31 个节点（含并入的证件照 / 排版 / 拼版 / 水印 7 个节点，以及自 QG-tools 中转移植的谷歌翻译）。
+本节覆盖全部 34 个节点（含并入的证件照 / 排版 / 拼版 / 水印 7 个节点，以及自 QG-tools 中转移植的谷歌翻译）。
 
 每节固定四块：作用、怎么接线、控件说明、输出怎么接。参数默认值都是「拖出来就是能跑」的那一档，先把默认值跑通再调。
 
@@ -101,7 +104,7 @@ weights。**用户自己放的同名权重优先**，内置副本只在用户目
 
 ### 来源：哪些是原创，哪些是搬运
 
-31 个节点里 28 个自行实现或按 GPL 移植并声明，3 个按 MIT 移植或合并（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植、`QG_BEN3RemoveBackground` 合并自用户自有 MIT 插件）。逐节点的上游/参考对象、逐行相似度口径与数值、以及几个容易误会的点，见 **[SOURCE-NOTES.md](SOURCE-NOTES.md)**；作者、许可证全文与逐项代码拆分见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+34 个节点里 30 个自行实现或按 GPL 移植并声明，4 个按 MIT 移植或合并（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植、`QG_BEN3RemoveBackground` 合并自用户自有 MIT 插件、`QG_KandinskyImageSR` 为 MIT 上游生成的官方权重配套自写实现）。逐节点的上游/参考对象、逐行相似度口径与数值、以及几个容易误会的点，见 **[SOURCE-NOTES.md](SOURCE-NOTES.md)**；作者、许可证全文与逐项代码拆分见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 ### `QG_FaceRectify` 人脸自动矫正
 
@@ -638,6 +641,76 @@ IDPhotoParams ──params──▶ PortraitMatte / IDPhotoCrop
 **控件**：`text`、`font`、`size`、`color`（`#RRGGBB` / 颜色名 / `r,g,b`）、`opacity`、`spacing`、`angle`。
 
 **输出**：`IMAGE`。
+
+### `QG_TextWatermark` 添加水印
+
+> **来源：原创（参照规格）**。参数口径与效果参考 HivisionIDPhotos 的「添加水印」节点（Apache-2.0），代码自行实现，未复制参考源码或其字体；中文字体用本包随包的 OFL 字体。
+
+**作用**：把一段文字重复铺到正方画布上，整张画布旋转后居中盖到底图。适合截图里那种斜向重复水印；与 `QG_Watermark` 的区别是本节点不提供字体下拉，参数名、默认值和范围与截图节点一致。
+
+**接线**：
+
+```
+Load Image ──▶ 输入图像   QG 添加水印   图像 ──▶ Preview Image / 保存
+```
+
+**控件说明**：
+
+| 控件 | 默认 | 范围 | 说明 |
+| --- | --- | --- | --- |
+| `text` | `仅限办理驾驶证使用` | — | 水印文字，支持多行 |
+| `text_color` | `#FFFFFF` | — | 文本颜色，支持 `#RRGGBB` / `#RGB` / `gray` / `r,g,b` |
+| `text_size` | `100` | 10–100 | 文本大小，像素 |
+| `text_opacity` | `1.00` | 0–1 | 文本不透明度；0 完全透明 |
+| `text_angle` | `30` | 0–360 | 文本角度，整张水印网的旋转度数 |
+| `text_space` | `200` | 10–200 | 文本间距，相邻单元之间的空白像素 |
+
+**输出**：`IMAGE`，尺寸与原图一致；批量逐帧处理，空 batch 原样返回空张量。
+
+### `QG_LightImageSR` 轻量超分
+
+> **来源：原创（参照规格）**。接口口径与效果目标参考 Kandinsky ImageSR 2.0，**未加载其 8.1 GB 生成式权重，未复制其 `_upstream` 运行时任何代码**。底层只调用 ComfyUI 自带的 spandrel + `tiled_scale`；模型用 `upscale_models` 目录里现成的 ESRGAN / RealESRGAN / OmniSR，因此 GTX 1650 等 Turing 卡也能运行。
+
+**作用**：Kandinsky ImageSR 2.0 的轻量等价替代。x1 做原尺寸增强（模型放大后降回原尺寸），x2/x4 做放大；`creativity` 控制模型细节与原图插值的混合。效果与生成式超分不同：不会凭空重绘内容，但速度快、无需额外下载大模型。
+
+**控件说明**：
+
+| 控件 | 默认 | 范围 | 说明 |
+| --- | --- | --- | --- |
+| `image` | — | — | 待处理图像批次，支持 RGB / RGBA |
+| `model` | 首项 | upscale_models 下的模型 | 需自行放入 `ComfyUI/models/upscale_models/` |
+| `upscale_factor` | `x4` | x1 / x2 / x4 | x1 原尺寸增强，x2/x4 放大 |
+| `creativity` | `4` | 0–8（滑块） | 0 纯插值最保真，8 纯模型细节最强 |
+| `memory_mode` | `low_vram` | low_vram / full_gpu | 低显存用小分块并及时释放 |
+
+**输出**：`IMAGE`，按倍率变化尺寸；批量逐帧处理，空 batch 原样返回空张量。
+
+### `QG_KandinskyImageSR` Kandinsky 超分
+
+> **来源：MIT 上游生成的官方权重配套实现（逐 key 对齐）**。后端 `kandinsky_isr/` 为独立编写，state_dict 的 757 个 key 与形状逐项对齐官方 `KandinskyImageSRBakedTransformer3DModel`（测试 `test_kandinsky_isr.py` 用随包基准校验），因此能直接加载官方 8.1 GB DiT + FLUX VAE 权重及官方 GGUF / ConvRot / FP8 量化权重。上游 MIT 版权声明见 `kandinsky_isr/LICENSE-UPSTREAM.txt`。与 `QG_LightImageSR` 不同，本节点走真正的生成式单步 flow 管线，**不是**轻量判别式替代。
+
+**作用**：官方 Kandinsky ImageSR 2.0 生成式超分。x1 原尺寸增强、x2/x4 放大；`creativity` 是官方校准的 9 档 timestep（0~8），并非简单的强度混合。效果会重绘细节，适合高倍放大与老照片修复。
+
+**硬件与依赖（硬门槛）**：需 NVIDIA Ampere 或更新显卡（计算能力 ≥8.0，原生 BF16）；GTX 1650 等 Turing 卡不满足，会明确报错。依赖 `diffusers>=0.41`（含 Kandinsky5* 类）、`accelerate`、`safetensors`；量化/加速另需 `gguf` / `torchao` / `comfy-kitchen` / `flash-attn` / `triton`，缺哪项只影响对应分支。依赖缺失时本节点不注册，其余节点不受影响。
+
+**权重准备**：把官方 bundle 目录或 `Kandinsky-ImageSR-2.0-BF16-x1x2x4-single.safetensors` 放到 `ComfyUI/models/diffusion_models/`；量化 transformer 放到 `diffusion_models/Kandinsky-ImageSR-2.0-quantized/`。模型下拉会自动扫描这两处。8.1 GB 权重不随包分发，需自行按官方说明下载。
+
+**控件说明**：
+
+| 控件 | 默认 | 说明 |
+| --- | --- | --- |
+| `image` | — | 待处理图像批次（RGB） |
+| `model` | 首项 | diffusion_models 下的官方 bundle 目录 / 单文件权重 |
+| `upscale_factor` | `x4` | x1 原尺寸增强 / x2 / x4 放大 |
+| `creativity` | `4` | 官方校准档位 0–8（滑块），越大细节越强、越偏离原图 |
+| `memory_mode` | `low_vram` | low_vram 逐 block 换入换出；full_gpu 常驻显存更快 |
+| `transformer_weights` | `none` | 可选官方 GGUF / ConvRot / TorchAO FP8 transformer |
+| `compile_mode` | `off` | 可选 Inductor 编译；DiT 编译要求 full_gpu + 可用 Triton |
+| `attention` | `native` | native = PyTorch SDPA；flash 需装 flash-attn |
+| `secondary_device` | `none` | 可选第二张 CUDA 卡并行分块；要求 full_gpu 且两卡各放一份模型 |
+
+**输出**：`IMAGE`，按倍率变化尺寸；批量逐帧处理，空 batch 原样返回空张量。
+
 ### `QG_FaceAlign` 面部对齐
 
 > **来源：参照规格的独立实现**。功能形态参考 Goohaitools「孤海-面部对齐」（GPL-3.0），几何与统计逻辑自行编写，未复制上游源码。人脸检测复用本包 `_face_helpers`（mediapipe 优先 + Haar 回退 + 模型按需下载），上游只支持 mediapipe。

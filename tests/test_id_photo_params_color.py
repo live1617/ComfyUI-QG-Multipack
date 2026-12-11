@@ -128,7 +128,7 @@ def main():
           and "<span class=\"qgcp-title\">描边颜色</span>" not in js)
     check("applyColor 调用了联动", "applyLinkedCombo(node, widget)" in js)
 
-    print("\n[3b] 全包取色器覆盖（9 节点 / 10 控件）")
+    print("\n[3b] 全包取色器覆盖（10 节点 / 11 控件）")
     # 从 COLOR_WIDGETS 字面量里解析出注册项，与预期清单逐一核对。
     block = js.split("const COLOR_WIDGETS = {", 1)[1].split("};", 1)[0]
     import re as _re
@@ -144,10 +144,13 @@ def main():
         "QG_MarriageCloth": ["pad_color"],
         "QG_Watermark": ["color"],
         "QG_MultiPhotoSheet": ["bg_color", "border_color"],
+        "QG_BEN3RemoveBackground": ["custom_color_hex"],
     }
-    check("取色器注册 9 个节点", len(got) == 9, str(sorted(got)))
+    check("取色器注册 10 个节点", len(got) == 10, str(sorted(got)))
     check("取色器注册清单与预期完全一致", got == expect, str(got))
-    check("注册 10 个颜色控件", sum(len(v) for v in got.values()) == 10)
+    check("注册 11 个颜色控件", sum(len(v) for v in got.values()) == 11)
+    check("BEN3 取色联动到 background=custom",
+          'QG_BEN3RemoveBackground: { custom_color_hex: ["background", "custom"] }' in js)
     check("每控件都有面板标题",
           all(c in js.split("const PANEL_TITLE = {", 1)[1].split("};", 1)[0]
               for v in expect.values() for c in v))

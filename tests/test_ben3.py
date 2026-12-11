@@ -83,7 +83,7 @@ check("英文 description 全 ASCII", all(
 # ---------------------------------------------------------------------------
 nd = json.load(open(PKG / "locales/zh/nodeDefs.json", encoding="utf-8"))
 tr = json.load(open(PKG / "translations/zh-CN/Nodes/ComfyUI-QG-Multipack.json", encoding="utf-8"))
-check("两份词表节点数 31", len(nd) == len(tr) == 31, "%d/%d" % (len(nd), len(tr)))
+check("两份词表节点数 34", len(nd) == len(tr) == 34, "%d/%d" % (len(nd), len(tr)))
 for key in ("QG_BEN3RemoveBackground",):
     check(key + " 两份词表都有", key in nd and key in tr)
     check(key + " 输入名齐全", set(nd[key]["inputs"]) == set(tr[key]["inputs"]))
@@ -95,7 +95,7 @@ check("精度选项中文", nd["QG_BEN3RemoveBackground"]["inputs"]["precision"]
 check("背景选项中文", nd["QG_BEN3RemoveBackground"]["inputs"]["background"]["options"]["green"] != "green")
 check("遮罩输出中文名", nd["QG_BEN3RemoveBackground"]["outputs"]["1"]["name"] == "遮罩")
 readme = (PKG / "README.md").read_text(encoding="utf-8")
-check("README 覆盖节点数 31", "覆盖全部 31 个节点" in readme)
+check("README 覆盖节点数 34", "覆盖全部 34 个节点" in readme)
 
 # ---------------------------------------------------------------------------
 # 三、运行时数值分支（stub 推理，不加载权重）

@@ -55,7 +55,7 @@ ComfyUI-QG-Multipack/
 | `locales/zh/nodeDefs.json` | ComfyUI 官方前端 i18n | ComfyUI 前端自动加载 | 节点 key → `display_name` / `description` / `inputs`({name,tooltip}) / `outputs`（**输出索引字符串** "0"/"1"…） |
 | `translations/zh-CN/Nodes/`、`Menus/ComfyUI-QG-Multipack.json` | ComfyUI-Global-Translation（原 AIGODLIKE 系） | 汉化插件按需加载 | 节点 key → `title` / `description` / `inputs` / `widgets` / `outputs`（**槽名/控件参数名**）；Menus 是全局下拉值映射 |
 
-- **交付方式**：把 `translations/zh-CN/Nodes/` 与 `Menus/` 下这两个 JSON 拷进汉化插件的 `zh-CN/Nodes`、`zh-CN/Menus` 即可，插件会自动识别。本包有 30 个节点、Menus 286 条（证件照 13 维下拉的英文编号值→中文显示映射都在里面）。
+- **交付方式**：把 `translations/zh-CN/Nodes/` 与 `Menus/` 下这两个 JSON 拷进汉化插件的 `zh-CN/Nodes`、`zh-CN/Menus` 即可，插件会自动识别。本包有 34 个节点、Menus 288 条（证件照 13 维下拉的英文编号值→中文显示映射都在里面）。
 - **规范约定**：`widgets` 键用源码里的真实参数名，不用界面显示名；**不写恒等翻译**（键==值的条目无意义，还会污染插件的「已翻译文本」判定）；`ui` 字段用于翻译节点内嵌 DOM 面板的英文原文——本包面板文案本身就是中文，暂不需要 `ui` 词条。分类也不用 `Categories` 词表（本包 category 已是「QG 工具」）。
 - 新增/改名节点、增删控件或输出槽时，两套词表都要同步；`tests/test_i18n_standard.py` 会校验节点数、需汉化项覆盖、无恒等翻译、description 齐全。
 
@@ -351,3 +351,28 @@ V3 侧不必改属性名，直接用各输出类型的 `tooltip=` 参数 —— 
 应用户要求移除 `QG_BEN3UnloadModels`（"QG BEN3 释放显存"）。功能已由主节点 `QG_BEN3RemoveBackground` 的 `keep_model_loaded=False` 完整承担（复用同一 `_unload_all_models()`：全部 runner 移回 CPU + 清空缓存字典 + 清显存），故不再需要独立节点。
 
 连带改动：`qg_ben3_node.py` 删类与映射；两份词表 + `web/qg_i18n.js` 删词条；`tests/v3_baseline.json` 用 `--snapshot` 重录为 **31 节点**（节点条目删除 + tooltip 文案变更，无额外漂移）；README / SOURCE-NOTES / THIRD-PARTY-NOTICES / DEVELOPMENT 文件清单同步；7 个测试文件的「32 节点」断言改为 31。**注意：引用 `QG_BEN3UnloadModels` 的旧工作流加载时会提示节点缺失，需用主节点开关替代。**
+
+### 新增截图等价水印节点（2026-12-05）
+
+用户截图要求写一个与 HivisionIDPhotos「添加水印」等价的节点。新增 `QG_TextWatermark`（显示名「QG 添加水印」，保留本包 QG 前缀；模块 `text_watermark_node.py`），不占用已被 QG-tools 使用的 `QG_AddWatermark` key。参数名、默认值与范围对齐截图/参考节点：输入图像 + 水印文字 + 文本颜色 + 文本大小 + 文本不透明度（0–1） + 文本角度 + 文本间距，输出同尺寸 RGB 图。四个数值控件用 V3 `display_mode=io.NumberDisplay.slider` 声明成滑块，与原节点 `"display":"slider"` 一致。
+
+实现独立编写：文字画成透明单元，按隔行错位铺到覆盖对角线的正方画布，整张旋转后按 alpha 合成；字体复用本包随包 OFL 中文字体，未复制参考插件源码或字体。额外支持 RGBA 白底合成、多行文字与空 batch。契约基准按流程用 `--snapshot` 重录为 32 节点；两套词表、README、SOURCE-NOTES、THIRD-PARTY-NOTICES 及散落计数断言同步。
+
+### 新增轻量超分节点 QG_LightImageSR（2026-12-06）
+
+用户要求「写一个」Kandinsky ImageSR 2.0 的等价节点，经两轮确认选定「不搬代码，独立轻量实现」。新增 `QG_LightImageSR`（`light_imagesr_node.py`），接口保留 x1/x2/x4 + creativity(0–8) + low_vram/full_gpu，底层换成 ComfyUI 自带的 spandrel + `comfy.utils.tiled_scale` 判别式超分，模型从 `upscale_models` 列（ESRGAN / RealESRGAN / OmniSR 等）。
+
+🔴 未复制 Kandinsky `_upstream` 运行时任何一行；未使用其 8.1 GB DiT/FLUX 权重；本机 GTX 1650（SM 7.5）可跑。creativity 映射为「模型输出与原图插值基线的混合权重」（0 保真 / 8 纯模型）。x1 = 模型放大后降采样回原尺寸。支持 RGBA（alpha 单独插值）、空 batch、模块级模型缓存（路径 + mtime_ns + size，上限 3）。
+
+契约基准按流程 `--snapshot` 重录为 **33 节点**；两套词表、README、SOURCE-NOTES 及散落计数断言同步；pyproject 描述 34→35（后端 33 + 前端 2 虚拟节点）。
+
+### 新增官方 Kandinsky 超分节点 QG_KandinskyImageSR（2026-12-06）
+
+用户要求「在写一个 Kandinsky 的」，经多轮确认选定「自己写代码、架构逐 key 对齐以加载官方 8.1 GB 权重」的**完整版**（含量化与加速），节点 key `QG_KandinskyImageSR` / 显示名「QG Kandinsky 超分」。
+
+- 新增 `kandinsky_isr/` 子包（9 个模块）：`transformer.py`（baked DiT，757 key 对齐）、`pipeline.py`（单步 flow + 边界窗分块）、`packed.py`（单文件/目录权重）、`quantization.py`（GGUF/ConvRot/FP8）、`runtime.py`（设备/生命周期/双卡）、`tiling.py` / `image_processor.py` / `attention.py` / `cpu_compat.py` / `png.py`。全部独立编写，底层积木调用 diffusers 的 Kandinsky5* 公开类。
+- 🔴 加载官方权重的硬契约：类名 `KandinskyImageSRBakedTransformer3DModel`、`@register_to_config` 参数、子模块层级与命名、`_keep_in_fp32_modules`、config 字段、metadata key、timestep 校准表、量化张量布局。任一改动都会让 `load_state_dict(strict=True)` 失败。
+- ✅ 地基验证：`tests/kandinsky_official_keys.json` 保存官方 state_dict 的 757 key+形状基准；`test_kandinsky_isr.py` 用它与自写模型逐项比对，结果 0 缺失/0 多余/0 形状不符。测试只读基准、不实例化官方模型（两个 50 层模型同时驻留会 segfault）。专项测试 **20/20**。
+- 契约基准按流程 `--snapshot` 重录为 **34 节点**；两套词表、README、SOURCE-NOTES、THIRD-PARTY-NOTICES、pyproject 描述 35→36 及散落计数断言（33→34）同步。
+- 🔴 验证边界：本机 GTX 1650（CC 7.5）被官方 `_cuda_device` 硬性拒绝，且无 8.1 GB 权重；portable 环境 diffusers 因 `huggingface_hub` 版本冲突无法 import。故只完成静态对齐/导入/契约门/专项测试，**未做端到端真跑**。量化依赖 gguf/torchao/flash-attn/triton 本机缺失，对应分支只静态验证。
+- 🔴 与 `QG_LightImageSR`（轻量判别式、Turing 可跑）并存，不互相替代。仍未 commit/发布。

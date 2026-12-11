@@ -312,8 +312,8 @@ nd = json.load(open(os.path.join(PKG, "locales", "zh", "nodeDefs.json"),
 tr = json.load(open(os.path.join(
     PKG, "translations", "zh-CN", "Nodes", "ComfyUI-QG-Multipack.json"),
     encoding="utf-8"))
-check("nodeDefs 共 31 个节点", len(nd) == 31, "实际 %d" % len(nd))
-check("translations 共 31 个节点", len(tr) == 31, "实际 %d" % len(tr))
+check("nodeDefs 共 34 个节点", len(nd) == 34, "实际 %d" % len(nd))
+check("translations 共 34 个节点", len(tr) == 34, "实际 %d" % len(tr))
 check("两份 key 完全一致", sorted(nd) == sorted(tr))
 entry = nd.get("QG_FaceAlign")
 check("nodeDefs 显示名", entry and entry.get("display_name") == "QG 面部对齐")
@@ -338,10 +338,10 @@ readme = read("README.md")
 # 2026-11-25：来源/搬运表已从 README 抽到 SOURCE-NOTES.md（README 只留引用）
 source_notes = read("SOURCE-NOTES.md")
 check("一览表有行", "| `QG_FaceAlign` | QG 面部对齐 |" in readme)
-check("覆盖节点数与包内一致", "覆盖全部 31 个节点" in readme)
+check("覆盖节点数与包内一致", "覆盖全部 34 个节点" in readme)
 check("原创表有行", "| `QG_FaceAlign` | ✅ 原创（参照规格） |" in source_notes)
 check("README 引用 SOURCE-NOTES", "SOURCE-NOTES.md" in readme)
-check("概括句与包内一致", "31 个节点里 28 个" in readme)
+check("概括句与包内一致", "34 个节点里 30 个" in readme)
 check("前端作用表有行", "`web/qg_face_align.js`" in readme)
 check("取色器说明含新控件", "QG_FaceAlign` 的 `custom_fill_color" in readme)
 check("新章节存在", "### `QG_FaceAlign` 面部对齐" in readme)

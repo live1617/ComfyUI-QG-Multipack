@@ -1,5 +1,5 @@
 {
-  "node_count": 31,
+  "node_count": 34,
   "nodes": {
     "QG_BEN3RemoveBackground": {
       "category": "QG 工具",
@@ -1895,6 +1895,190 @@
         "反推得到的提示词；batch 时是各帧结果用 --- 连接。",
         "逐帧结果列表；单张时只有一个元素。"
       ],
+      "schema": "v3"
+    },
+    "QG_KandinskyImageSR": {
+      "category": "QG 工具",
+      "description": "官方 Kandinsky ImageSR 2.0 生成式超分：x1 原尺寸增强 / x2 / x4 放大，支持官方量化权重；需 Ampere 及以上显卡。",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "model",
+        "upscale_factor",
+        "creativity",
+        "memory_mode",
+        "transformer_weights",
+        "compile_mode",
+        "attention",
+        "secondary_device"
+      ],
+      "inputs": {
+        "attention": [
+          [
+            "native",
+            "auto",
+            "flash"
+          ],
+          {
+            "default": "native",
+            "tooltip": "native 用 PyTorch SDPA；flash 需安装 flash-attn。"
+          }
+        ],
+        "compile_mode": [
+          [
+            "off",
+            "vae_decoder",
+            "dit_and_vae_decoder",
+            "vae_encoder",
+            "vae_encoder_and_decoder",
+            "vae_autotune",
+            "dit_and_vae_encoder_and_decoder",
+            "dit_and_vae_autotune"
+          ],
+          {
+            "default": "off",
+            "tooltip": "可选 Inductor 编译；DiT 编译要求 full_gpu，需可用的 Triton。"
+          }
+        ],
+        "creativity": [
+          "INT",
+          {
+            "default": 4,
+            "display": "slider",
+            "max": 8,
+            "min": 0,
+            "step": 1,
+            "tooltip": "官方校准档位 0~8，4 为默认值；越大细节越强、越偏离原图。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {}
+        ],
+        "memory_mode": [
+          [
+            "low_vram",
+            "full_gpu"
+          ],
+          {
+            "default": "low_vram",
+            "tooltip": "low_vram 逐 block 换入换出；full_gpu 常驻显存，速度更快。"
+          }
+        ],
+        "model": [
+          [
+            "Kandinsky-ImageSR-2.0"
+          ],
+          {
+            "tooltip": "diffusion_models 下的官方 ImageSR bundle 目录或单文件权重（约 8.1GB）。"
+          }
+        ],
+        "secondary_device": [
+          [
+            "none",
+            "cuda:0"
+          ],
+          {
+            "default": "none",
+            "tooltip": "可选第二张 CUDA 卡并行分块；要求 full_gpu 且两卡各放一份完整模型。"
+          }
+        ],
+        "transformer_weights": [
+          [
+            "none"
+          ],
+          {
+            "default": "none",
+            "tooltip": "可选：官方 GGUF / ConvRot / TorchAO FP8 transformer，放在 diffusion_models/Kandinsky-ImageSR-2.0-quantized。"
+          }
+        ],
+        "upscale_factor": [
+          [
+            "x4",
+            "x2",
+            "x1"
+          ],
+          {
+            "default": "x4",
+            "tooltip": "x1 原尺寸增强，x2/x4 放大。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "output_name": [
+        "image"
+      ],
+      "output_tooltips": [],
+      "schema": "v3"
+    },
+    "QG_LightImageSR": {
+      "category": "QG 工具",
+      "description": "Kandinsky ImageSR 2.0 的轻量等价替代：用现成超分模型做 x1 原尺寸增强与 x2/x4 放大。",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "model",
+        "upscale_factor",
+        "creativity",
+        "memory_mode"
+      ],
+      "inputs": {
+        "creativity": [
+          "INT",
+          {
+            "default": 4,
+            "display": "slider",
+            "max": 8,
+            "min": 0,
+            "step": 1,
+            "tooltip": "细节强度：0 纯插值最保真，8 纯模型细节最强，默认 4 均衡。"
+          }
+        ],
+        "image": [
+          "IMAGE",
+          {}
+        ],
+        "memory_mode": [
+          [
+            "low_vram",
+            "full_gpu"
+          ],
+          {
+            "default": "low_vram",
+            "tooltip": "low_vram 用小分块并及时释放显存；full_gpu 用大分块、模型留显存。"
+          }
+        ],
+        "model": [
+          [
+            "<none>"
+          ],
+          {
+            "tooltip": "ComfyUI/models/upscale_models 下的模型，如 ESRGAN_4x / RealESRGAN_x2plus。"
+          }
+        ],
+        "upscale_factor": [
+          [
+            "x4",
+            "x2",
+            "x1"
+          ],
+          {
+            "default": "x4",
+            "tooltip": "x1 原尺寸增强，x2/x4 放大。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "output_name": [
+        "image"
+      ],
+      "output_tooltips": [],
       "schema": "v3"
     },
     "QG_MarriageCloth": {
@@ -4583,6 +4767,94 @@
         "自造 QG_SEGS 容器：每段的框、标签、打分与遮罩；只能接本包下游。",
         "遮罩批次 [N,H,W]，每段一帧，可直接接本包的遮罩类节点。"
       ],
+      "schema": "v3"
+    },
+    "QG_TextWatermark": {
+      "category": "QG 工具",
+      "description": "",
+      "display_name": "",
+      "hidden": {},
+      "input_order": [
+        "image",
+        "text",
+        "text_color",
+        "text_size",
+        "text_opacity",
+        "text_angle",
+        "text_space"
+      ],
+      "inputs": {
+        "image": [
+          "IMAGE",
+          {}
+        ],
+        "text": [
+          "STRING",
+          {
+            "default": "仅限办理驾驶证使用",
+            "multiline": true,
+            "tooltip": "水印文字，可以写多行。"
+          }
+        ],
+        "text_angle": [
+          "INT",
+          {
+            "default": 30,
+            "display": "slider",
+            "max": 360,
+            "min": 0,
+            "step": 1,
+            "tooltip": "整张水印网的旋转角度，单位是度。"
+          }
+        ],
+        "text_color": [
+          "STRING",
+          {
+            "default": "#FFFFFF",
+            "tooltip": "文字颜色，支持 #RRGGBB、#RGB、gray、r,g,b。"
+          }
+        ],
+        "text_opacity": [
+          "FLOAT",
+          {
+            "default": 1.0,
+            "display": "slider",
+            "max": 1.0,
+            "min": 0.0,
+            "step": 0.01,
+            "tooltip": "不透明度，0 完全透明，1 完全不透明。"
+          }
+        ],
+        "text_size": [
+          "INT",
+          {
+            "default": 100,
+            "display": "slider",
+            "max": 100,
+            "min": 10,
+            "step": 1,
+            "tooltip": "字号，像素。数值越大文字越大。"
+          }
+        ],
+        "text_space": [
+          "INT",
+          {
+            "default": 200,
+            "display": "slider",
+            "max": 200,
+            "min": 10,
+            "step": 1,
+            "tooltip": "相邻水印单元之间的空白，像素。调小更密。"
+          }
+        ]
+      },
+      "output": [
+        "IMAGE"
+      ],
+      "output_name": [
+        "image"
+      ],
+      "output_tooltips": [],
       "schema": "v3"
     },
     "QG_Translate": {

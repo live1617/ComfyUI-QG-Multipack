@@ -34,6 +34,8 @@ const COLOR_WIDGETS = {
     QG_Watermark: ["color"],
     // 多人证件照拼版：纸张底色 + 每格描边色（PANEL_TITLE 已有这两个控件名）。
     QG_MultiPhotoSheet: ["bg_color", "border_color"],
+    // BEN3 抠图：背景类型选 custom 时才生效的自定义合成色；取色后联动下拉（见 LINKED_COMBO）。
+    QG_BEN3RemoveBackground: ["custom_color_hex"],
     // 图像与遮罩预览：遮罩叠加色 + 序号色，两个都是整块色条（BANNER_WIDGETS）。
 };
 
@@ -65,6 +67,9 @@ const ID_PHOTO_BG_HEX = {
  */
 const LINKED_COMBO = {
     QG_IDPhotoParams: { bg_custom: ["bg_color", "custom"] },
+    // BEN3：后端只在 background=custom 时读 custom_color_hex，取色后自动切过去，
+    // 否则用户点了色板却仍是透明/黑底，会以为取色器坏了。
+    QG_BEN3RemoveBackground: { custom_color_hex: ["background", "custom"] },
 };
 
 /** 色板标题按控件给，不再一律写死「描边颜色」（那个词只对描边控件才对）。 */
@@ -72,6 +77,7 @@ const PANEL_TITLE = {
     background_color: "背景颜色",
     custom_fill_color: "自定义填充色",
     bg_custom: "自定义背景色",
+    custom_color_hex: "自定义背景色",
     fill_color: "填充颜色",
     border_color: "边框颜色",
     bg_color: "底色",
