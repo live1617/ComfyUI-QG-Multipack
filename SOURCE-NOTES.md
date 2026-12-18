@@ -41,8 +41,10 @@
 | `QG_SimpleSegDetector` | ✅ 原创（参照规格） | 控件与数据流参考 Impact-Pack「简易 Seg 检测」；出框/逐框 SAM 精修/膨胀/质量过滤/自造 QG_SEGS 容器全部自写，类型不与 Impact 互通，另出原生 MASK，未复制上游源码 | 0% |
 | `QG_MaskToSeg` | ✅ 原创（参照规格） | 控件语义参考 Impact-Pack「MaskToSeg」；连通域提取/合并/填充 BBox/最小尺寸/填充轮廓/自造 QG_SEGS 全部自写，类型不与 Impact 互通，缺 cv2 有纯 numpy 回退，未复制上游源码 | 0% |
 | `QG_BEN3RemoveBackground` | ⚠️ **MIT 合并（用户自有插件）** | 用户自有插件 `ComfyUI-BEN3-V3` v1.0.0（2026-12-03，资料库 zip）；其运行时注明参考社区 ComfyUI-BEN3 / PramaLLC BEN3 | `ben3_runtime.py` 原样搬入（用户自有代码）；节点层从 V3 `io.ComfyNode` 改写为本包 V1 风格，非照抄社区节点层 |
+| `QG_FaceComparator` | ✅ 原创（合并自用户自有插件） | 用户自有插件 `ComfyUI-QG-FaceCompare` v0.1.0（2026-12-11，桌面 zip）；该插件自述参考 ComfyUI-Face-Comparator 的功能契约（两图判断是否同一人），不复制其源码 | 0%（算法全自写：懒加载单例 / provider 探测 / 最大脸 / 余弦相似度 / 额外 similarity 输出）；合并时仅把 V1 声明适配为本包 V3 声明并改 DESCRIPTION 为英文，算法逐字保留 |
+| `QG_WeddingPreset` | ✅ 原创（合并自用户自有插件） | 用户自有插件 `ComfyUI-QG-WeddingPreset` v0.1.0（2026-12-11，桌面 zip）；该插件自述参考 feimao_tools「Wedding_Preset」的功能契约（预设搭配 + 上传区），不复制其源码 | 0%（预设表 4×30、查找、路径推导、图片加载、提示词主体与两个前端 JS 全自写）；合并时仅把 V1 声明适配为本包 V3 声明并改 DESCRIPTION 为英文，数据与算法逐字保留 |
 
-一句话概括：**34 个节点里 30 个自行实现或按 GPL 移植并声明，4 个按 MIT 移植或合并**（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植、`QG_BEN3RemoveBackground` 合并自用户自有 MIT 插件、`QG_KandinskyImageSR` 为 MIT 上游生成的官方权重配套自写实现），且已在 `THIRD-PARTY-NOTICES.md` 里写明作者、上游地址、许可证全文，以及「保留了哪些函数、新写了哪些」的逐项拆分。两个带内置素材的节点（`QG_IDPhotoOutfit`、`QG_MarriageCloth`）另有一节说明素材来源：图与提示词取自 Goohaitools 公开素材库（GPL-3.0），原样复制未修改。
+一句话概括：**36 个节点里 32 个自行实现或按 GPL 移植并声明，4 个按 MIT 移植或合并**（`QG_MaskByName` 为 MIT 代码的部分改编、`QG_GoogleTranslate` 为 MIT 实现的移植、`QG_BEN3RemoveBackground` 合并自用户自有 MIT 插件、`QG_KandinskyImageSR` 为 MIT 上游生成的官方权重配套自写实现），且已在 `THIRD-PARTY-NOTICES.md` 里写明作者、上游地址、许可证全文，以及「保留了哪些函数、新写了哪些」的逐项拆分。两个带内置素材的节点（`QG_IDPhotoOutfit`、`QG_MarriageCloth`）另有一节说明素材来源：图与提示词取自 Goohaitools 公开素材库（GPL-3.0），原样复制未修改。
 
 几个容易误会的点：
 

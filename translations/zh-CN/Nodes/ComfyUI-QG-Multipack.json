@@ -887,6 +887,30 @@
       "mask": "遮罩"
     }
   },
+  "QG_WeddingPreset": {
+    "title": "QG 婚纱照预设",
+    "description": "婚纱照提示词预设：地点/男装/女装/动作四类内置预设自由搭配，前端自定义面板上传一张合照或两张单人照，输出提示词、参考图与负面提示词。",
+    "inputs": {},
+    "widgets": {},
+    "outputs": {}
+  },
+  "QG_FaceComparator": {
+    "title": "QG 人脸比对",
+    "description": "比较两张图片中的最大人脸是否为同一人：基于 InsightFace 特征余弦相似度，阈值可调；输出文字结论、布尔结果与相似度数值。",
+    "inputs": {
+      "image1": "图像 1",
+      "image2": "图像 2",
+      "similarity_threshold": "相似度阈值"
+    },
+    "widgets": {
+      "similarity_threshold": "相似度阈值"
+    },
+    "outputs": {
+      "text": "文字结论",
+      "is_same_person": "是否同一人",
+      "similarity": "相似度"
+    }
+  },
   "QG_LightImageSR": {
     "title": "QG 轻量超分",
     "description": "Kandinsky ImageSR 2.0 的轻量等价替代：x1 原尺寸增强与 x2/x4 放大，底层用本机的判别式超分模型。",

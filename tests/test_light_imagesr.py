@@ -169,17 +169,17 @@ for path, key, label in (
     ("translations/zh-CN/Nodes/ComfyUI-QG-Multipack.json", "QG_LightImageSR", "title"),
 ):
     data = json.loads((PKG / path).read_text(encoding="utf-8"))
-    check("%s 节点数 34" % path.split("/")[-1], len(data) == 34, str(len(data)))
+    check("%s 节点数 36" % path.split("/")[-1], len(data) == 36, str(len(data)))
     check("%s 标题" % path.split("/")[-1],
           data[key][label] == "QG 轻量超分", str(data[key].get(label)))
 
 readme = (PKG / "README.md").read_text(encoding="utf-8")
 source_notes = (PKG / "SOURCE-NOTES.md").read_text(encoding="utf-8")
-check("README 覆盖 34 节点", "覆盖全部 34 个节点" in readme)
+check("README 覆盖 36 节点", "覆盖全部 36 个节点" in readme)
 check("README 有节点条目", "`QG_LightImageSR`" in readme)
 check("SOURCE-NOTES 声明 0% 复制", "| `QG_LightImageSR` | ✅ 原创（参照规格） |" in source_notes
       and "| 0% |" in source_notes)
-check("README 概括句 34/30", "34 个节点里 30 个" in readme)
+check("README 概括句 36/32", "36 个节点里 32 个" in readme)
 
 
 print("\n== 结果 %d/%d ==" % (ok, ok + fail))

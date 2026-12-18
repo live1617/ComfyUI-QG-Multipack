@@ -44,6 +44,12 @@
 #           需 Ampere 及以上显卡，依赖缺失时只少这一个节点）
 #   · 后端：面部对齐节点（face_align_node.py，注册 key QG_FaceAlign，
 #           目标图人脸按参考图缩放旋转对齐，无参考图时仅摆平角度）
+#   · 后端：人脸比对节点（face_compare_node.py，注册 key QG_FaceComparator，
+#           两张图取最大脸做 InsightFace 余弦相似度，输出是否同一人 + 数值；
+#           合并自用户自有插件 ComfyUI-QG-FaceCompare v0.1.0，insightface 重依赖）
+#   · 后端：婚纱照预设节点（wedding_preset_node.py，注册 key QG_WeddingPreset，
+#           地点/男装/女装/动作四类预设搭配，前端 web/js/ 自定义上传面板；
+#           合并自用户自有插件 ComfyUI-QG-WeddingPreset v0.1.0，无外部重依赖）
 #   · 后端：证件照服装发型节点（qg_id_photo_outfit.py，注册 key QG_IDPhotoOutfit，
 #           扫描 models/id_photo/ 自备素材，前端网格选模板出提示词）
 #   · 后端：简易 Seg 检测三件套（qg_yolo_detector_loader.py / qg_sam_model_loader.py
@@ -58,7 +64,7 @@
 
 # 版本号单一真源是插件根目录的 VERSION 文件；每次改完节点用工作区的
 # 打包备份.py --bump patch|minor|major 递增，并同步打包到 D:\插件开发。
-__version__ = "2.29.0"
+__version__ = "2.30.0"
 
 import asyncio
 import time
@@ -248,6 +254,20 @@ except Exception:
     print("[QG-Multipack] QG 面部对齐导入失败（上面的 traceback 是原因），"
           "其余节点不受影响。")
 
+# 人脸比对：insightface 重依赖（含 onnxruntime / cv2），单独 try/except，
+# 缺依赖时只少这一个节点，不拖垮整包。合并自 ComfyUI-QG-FaceCompare v0.1.0。
+try:
+    from . import face_compare_node as _face_compare
+
+    NODE_CLASS_MAPPINGS.update(_face_compare.NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(_face_compare.NODE_DISPLAY_NAME_MAPPINGS)
+except Exception:
+    import traceback
+
+    traceback.print_exc()
+    print("[QG-Multipack] QG 人脸比对导入失败（上面的 traceback 是原因），"
+          "其余节点不受影响。")
+
 # 证件照服装发型：qg_id_photo_outfit.py（注册 key QG_IDPhotoOutfit）
 try:
     from . import qg_id_photo_outfit as _id_photo_outfit
@@ -273,6 +293,20 @@ except Exception:
 
     traceback.print_exc()
     print("[QG-Multipack] QG 结婚登记照服装导入失败（上面的 traceback 是原因），"
+          "其余节点不受影响。")
+
+# 婚纱照预设：wedding_preset_node.py（注册 key QG_WeddingPreset）
+# 无外部重依赖（PIL/numpy/torch 均为 ComfyUI 自带），仍用独立 try/except 隔离。
+try:
+    from . import wedding_preset_node as _wedding_preset
+
+    NODE_CLASS_MAPPINGS.update(_wedding_preset.NODE_CLASS_MAPPINGS)
+    NODE_DISPLAY_NAME_MAPPINGS.update(_wedding_preset.NODE_DISPLAY_NAME_MAPPINGS)
+except Exception:
+    import traceback
+
+    traceback.print_exc()
+    print("[QG-Multipack] QG 婚纱照预设导入失败（上面的 traceback 是原因），"
           "其余节点不受影响。")
 
 

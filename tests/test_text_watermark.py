@@ -136,7 +136,7 @@ check("非法颜色不崩", tuple(bad_color.shape) == tuple(base.shape))
 nd = json.loads((PKG / "locales" / "zh" / "nodeDefs.json").read_text(encoding="utf-8"))
 tr = json.loads((PKG / "translations" / "zh-CN" / "Nodes"
                  / "ComfyUI-QG-Multipack.json").read_text(encoding="utf-8"))
-check("两份词表均 34 节点", len(nd) == len(tr) == 34, "%d/%d" % (len(nd), len(tr)))
+check("两份词表均 36 节点", len(nd) == len(tr) == 36, "%d/%d" % (len(nd), len(tr)))
 check("nodeDefs 控件全中文",
       set(nd["QG_TextWatermark"]["inputs"]) == set(required))
 check("translations 控件全中文",
@@ -145,7 +145,7 @@ check("translations 控件全中文",
 readme = (PKG / "README.md").read_text(encoding="utf-8")
 check("README 表格登记", "| `QG_TextWatermark` |" in readme)
 check("README 专章登记", "### `QG_TextWatermark` 添加水印" in readme)
-check("README 节点数 34", "覆盖全部 34 个节点" in readme)
+check("README 节点数 36", "覆盖全部 36 个节点" in readme)
 source_notes = (PKG / "SOURCE-NOTES.md").read_text(encoding="utf-8")
 check("SOURCE-NOTES 登记", "| `QG_TextWatermark` |" in source_notes)
 notices = (PKG / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8")

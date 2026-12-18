@@ -34,5 +34,12 @@ transformers>=4.56
 dlib-bin>=19.24 ; sys_platform == "win32"
 dlib>=19.24 ; sys_platform != "win32"
 
+# ---- QG 人脸比对（合并自 ComfyUI-QG-FaceCompare v0.1.0）----
+# insightface 是重依赖：首次比对时会按需下载 buffalo_l 模型到 ~/.insightface。
+# 它依赖 onnxruntime 与 cv2，两者 ComfyUI 环境通常已自带，这里不重复声明
+# （尤其 opencv 见上面的说明：三个发行包抢同一个 cv2 模块，别去顶掉 contrib 版）。
+# 缺 insightface 时该节点导入失败，只少这一个节点，其余照常工作。
+insightface>=0.7.3
+
 # ---- 可选，不装也有纯 numpy 回退，只是慢一些 ----
 # scipy>=1.10
